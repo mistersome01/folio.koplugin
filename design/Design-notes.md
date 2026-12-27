@@ -1,5 +1,7 @@
 # Folio for KOReader
 
+> Original design brief. The numbered images in this folder are concept art. See [the project README](../README.md) for the current build and [previews](previews/) for headless renders of its widgets.
+
 Folio is a proposed open-source KOReader plugin for Android tablets. It puts the reader’s current book one tap away, offers a visual library and brings the most useful reading controls to the page.
 
 **Review status** — These are static mockups. The plugin name and AGPL-3.0 license for original code are proposals. This package contains no installable code. Start with the two BOOX Home views, then the reading samples. The other images show how the same design adapts to other displays.

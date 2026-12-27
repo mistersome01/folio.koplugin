@@ -1,7 +1,8 @@
 .DS_Store
 ._*
 /CHECKPOINT.md
-/dist/
+/dist/*
+!/dist/folio.koplugin.zip
 /output/
 /shots/
 *.log

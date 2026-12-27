@@ -12,7 +12,7 @@ export KO_DYLD_PREFIX=''
 FOLIO_NATIVE=1 ./luajit "$FOLIO_PROJECT/tests/books.lua"
 ```
 
-The shell harness takes width, height, display mode, view and optional DPI in that order. Available display modes are `auto`, `color`, `mono`, `light` and `dark`. Auto simulates a color e-ink device. Mono uses an 8-bit framebuffer. Choose `home`, `library`, `places`, `history`, `collections`, `notes`, `settings`, `tools`, `test` for interactions or `all` for all views and interactions.
+The shell harness takes width, height, display mode, view and optional DPI in that order. Available display modes are `auto`, `color`, `mono`, `light` and `dark`. Auto simulates a color e-ink device. Mono uses an 8-bit framebuffer. Choose `about`, `storage`, `home`, `library`, `places`, `history`, `collections`, `notes`, `settings`, `tools`, `test` for interactions or `all` for all views and interactions.
 
 Output goes into `shots/` under the current runtime, for example `shots/930x1240-color-home.png`. Run with `FOLIO_DEBUG=1` to print every target or `FOLIO_NO_PNG=1` to paint and check in memory. Use `FOLIO_FIXTURE=empty`, `bare` or `long` to exercise an empty library, missing covers or a long title. With these special libraries `all` skips interactions that assume the default data.
 
@@ -27,6 +27,19 @@ do
     done
 done
 ```
+
+## Full matrix
+
+From the repository root, set `FOLIO_KOREADER` to an upstream KOReader checkout for the additional menu sorting test. Run `sh tests/run.sh /path/to/runtime` for the full suite. To test the actual package, first build and extract it to a new directory and set `FOLIO_PLUGIN_DIR` to its absolute plugin path.
+
+```sh
+python3 build.py
+work=$(mktemp -d)
+unzip -q dist/folio.koplugin.zip -d "$work"
+FOLIO_PLUGIN_DIR="$work/folio.koplugin" sh tests/run.sh /path/to/runtime
+```
+
+The suite checks the plugin entry point, the book model in two environments, 55 shell runs, 55 reader runs and 72 additional library fixtures. Set `FOLIO_READER_SHOTS=1` when running tests/reader.lua directly to render previews of the reading controls.
 
 ## What this exercises
 

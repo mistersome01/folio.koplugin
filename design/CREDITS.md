@@ -2,7 +2,7 @@
 
 ## Acknowledgments
 
-Folio is a proposed independent, open-source interface plugin for KOReader. We learned from the projects below and thank their authors and contributors. We plan to keep these credits in the README and in Settings → About Folio. No endorsement is implied.
+Folio is an independent, open-source interface plugin for KOReader. We learned from the projects below and thank their authors and contributors. No endorsement is implied. A shorter acknowledgment appears in Settings → About Folio.
 
 ### [KOReader](https://github.com/koreader/koreader)
 
@@ -74,11 +74,11 @@ Demo under Apache-2.0. Reviewed material includes doc/Onyx-Pen-SDK.md, doc/Eink-
 
 Ink Away 4.8.0 credits Kristan Laimon for its experimental viewer integration API. This design uses the [registered reading actions](https://github.com/EmirErtorer/ink-away.koplugin/blob/main/main.lua#L19-L89) as the integration point. The [Ink Away BOOX preview checks](https://github.com/EmirErtorer/ink-away.koplugin/blob/main/ink/view/display.lua#L425-L450) and [split layout rules](https://github.com/EmirErtorer/ink-away.koplugin/blob/main/ink/reader/split.lua#L79-L86) informed the device checks.
 
-Onyx’s [Pen SDK guide](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Onyx-Pen-SDK.md), [Android sample](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/app/OnyxPenDemo/src/main/java/com/onyx/android/eink/pen/demo/scribble/ui/ScribbleTouchHelperDemoActivity.java) and [e-ink UI guidance](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Eink-Develop-Guide.md) are design references. The demo repository’s license describes the sample project. Folio’s proposed integration bundles no Onyx SDK binaries or third-party plugin code.
+Onyx’s [Pen SDK guide](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Onyx-Pen-SDK.md), [Android sample](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/app/OnyxPenDemo/src/main/java/com/onyx/android/eink/pen/demo/scribble/ui/ScribbleTouchHelperDemoActivity.java) and [e-ink UI guidance](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Eink-Develop-Guide.md) are design references. The demo repository’s license describes the sample project. Folio’s integration bundles no Onyx SDK binaries or third-party plugin code.
 
-## Scope and license proposal
+## Scope and license
 
-AGPL-3.0 is proposed for original Folio plugin code, subject to approval. This is a design review. The archive contains images and documentation only. It includes no third-party plugin code, icon packs or font files. The PDF uses embedded subsets of Source Serif 4 by Adobe and Inter by Rasmus Andersson and contributors, from the supplied Project: Title and SimpleUI snapshots respectively. Both are SIL Open Font License 1.1 families. See [Source Serif](https://github.com/adobe-fonts/source-serif) and [Inter](https://github.com/rsms/inter). Review each asset’s terms, preserve authorship, note modifications and include the applicable license before shipping any third-party work.
+Folio's original Lua code, tests, artwork and documentation are distributed under AGPL-3.0-only. The license text accompanies the package. The coast illustration was generated for Folio with OpenAI image generation. No third-party plugin code, SDK binaries, icon packs or font files are bundled in the installable ZIP. The live UI uses KOReader’s icons and Noto fonts. The earlier design PDF used embedded subsets of Source Serif 4 by Adobe and Inter by Rasmus Andersson and contributors from the Project: Title and SimpleUI snapshots. Both are SIL Open Font License 1.1 families. See [Source Serif](https://github.com/adobe-fonts/source-serif) and [Inter](https://github.com/rsms/inter).
 
 ## Device references
 

@@ -9,6 +9,7 @@ local tabs = {
 local heading = {home="Home",library="Library",places="Places",history="History",collections="Collections",
     notes="Notes",tools="Menu",settings="Settings",pick="Add to",about="About Folio",storage="Storage help"}
 local modes = {{"auto","Automatic"},{"color","Color e-ink"},{"mono","Monochrome"},{"light","Light"},{"dark","Dark"}}
+local accents = {{"teal","Teal"},{"ocean","Ocean"},{"clay","Clay"}}
 local sorts = {{"recent","Recent"},{"title","Title"},{"author","Author"}}
 local filters = {{"all","All books"},{"reading","Reading"},{"unread","Unread"},{"finished","Finished"},{"onhold","On hold"}}
 local function label(values,key)
@@ -452,6 +453,9 @@ local function menus(s,p,y)
     end
     if s.tab=="settings" then
         add("Display","appbar.contrast",nil,function() s:options("Display","display",modes) end,label(modes,plugin:pref("display","auto")))
+        if not p.mono then
+            add("Accent color","appbar.typeset",nil,function() s:options("Accent color","accent",accents) end,label(accents,plugin:pref("accent","teal")))
+        end
         toggle("Book covers","book.opened","Show original covers","covers",true)
         toggle("Home artwork","home","Light and color e-ink","art",true)
         toggle("Start in Folio","appbar.filebrowser","Open with file browser","startup",false)

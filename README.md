@@ -1,5 +1,42 @@
 # Folio for KOReader
 
-Folio is a removable Lua plugin for KOReader. It brings recent books, local folders, collections and reading tools into a tablet interface designed for portrait use on a color e-ink screen.
+Folio is a removable Lua plugin for browsing and reading books on an Android tablet. It opens to the book you last read, makes internal and removable storage easy to find, and keeps common reading tools close to the page.
 
-Development checkpoint. The shell is being assembled and this commit is incomplete. See the [design notes](design/Design-notes.md) and [acknowledgments](design/CREDITS.md). Original plugin code is licensed under [AGPL-3.0-only](LICENSE).
+**0.1.0 · Device test build** &nbsp; [Download the installable ZIP](dist/folio.koplugin.zip) · [Installation and controls](INSTALL.md) · [Credits](design/CREDITS.md)
+
+| Home | Places | Reading tools |
+| --- | --- | --- |
+| ![Portrait Home in color e-ink](design/previews/930x1240-color-home.png) | ![Internal storage, downloads and a removable drive](design/previews/930x1240-color-places.png) | ![Reading bars over a sample passage](design/previews/reader-color-930x1240-bars.png) |
+
+These are headless renders from the plugin using sample books. [Landscape](design/previews/1240x930-color-home.png) · [Dark library](design/previews/1240x930-dark-library.png) · [Monochrome](design/previews/930x1240-mono-home.png) · [Menu](design/previews/930x1240-color-tools.png) · [Phone](design/previews/390x844-light-settings.png) · [Text controls](design/previews/reader-color-930x1240-text.png)
+
+## Get started
+
+1. Download **dist/folio.koplugin.zip** and extract the single folder into **Internal storage → koreader → plugins** while KOReader is closed.
+2. Restart KOReader and open **Tools → Folio home**. Try **Settings → Display → Color e-ink** on a BOOX Note Air6 C.
+3. Open **Library** to browse Places. Star a folder to keep it handy. In a book, use **Tools → Folio reading tools**. Startup and center-tap shortcuts are opt-in.
+
+## How it works
+
+- **Home** shows the last accessible book and recent covers. New libraries start with storage choices. The plugin reads KOReader's history, document metadata and collections. It keeps a bounded thumbnail cache in memory.
+- **Library** provides folders, local search, sorting, reading filters, list and grid views, multiselect and collection Undo. Folio remembers the last accessible folder. In-session search, selection and navigation state survive resizing.
+- **Reading tools** use KOReader events for contents, text search, progress, bookmarks, typography, zoom and night mode. Ink Away is optional. Its notebook and pen actions appear when it supplies a compatible API.
+- **Menu** groups file, setting and reader actions. Full KOReader controls, native search and the original file browser remain available. Folio leaves the page renderer, annotations, dialogs and advanced settings with KOReader.
+- **Display** offers Automatic, Color e-ink, Monochrome, Light and Dark. Color displays offer Teal, Ocean and Clay accents. Conventional color displays get a tinted rail and soft edges. Ink layouts use static surfaces and omit shadow effects. There is no live blur or refresh timer. Noto fonts and icons come from the host.
+- Local preferences and search or collection-name drafts use KOReader settings with a `folio_` prefix. They persist according to KOReader's settings flush cycle. Folio adds no network service or private book database.
+
+## Testing and limitations
+
+The test suite covers real KOReader widgets and blitbuffers with simulated device, book, storage and input services. It checks menu registration, touch bounds, keyboard navigation, both rotation directions, settings, collections, dialogs, reading controls and optional Ink Away events. The default matrix runs 11 window sizes in five display modes plus 72 empty, coverless and long-title cases. See [test instructions](tests/runtime/README.md).
+
+A physical BOOX Note Air6 C is still needed to check Android permissions and mounts, real EPUB and PDF opening, rotation and sleep, color rendering, refresh artifacts, pen latency and accessibility. Automatic mode follows KOReader's reported capabilities with a Note Air6 C model fallback. A theme cannot add missing hardware support. TalkBack and WCAG conformance have not been verified. Annotation drafts and device-specific actions depend on the host applications. [Device checklist](tests/DEVICE.md)
+
+## Build
+
+Run `python3 build.py` from this checkout. The standard-library packager writes `dist/folio.koplugin.zip`, validates each member against the source and prints the archive's SHA-256. Install that ZIP, not GitHub’s repository source archive. Rebuild it whenever the packaged code, artwork or instructions change.
+
+## Credits and license
+
+We learned from KOReader, Project: Title, SimpleUI, Bookshelf, Bookends, App Store, SeriousHornet's Visual Overhaul Suite, KindleModShelf, Solar, Ink Away and Onyx Android Demo. [Credits and reference links](design/CREDITS.md) describe the ideas each project contributed. The [original design notes](design/Design-notes.md) describe the intended experience. The current scope is documented above.
+
+Folio is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Contributions should preserve these credits and the licenses of any third-party material.

@@ -41,6 +41,16 @@ function Shell:onSetDimensions(d)
     local w,h = d and d.w or Screen:getWidth(), d and d.h or Screen:getHeight()
     if w==self.dimen.w and h==self.dimen.h then return end
     self:dimensions(w,h)
+    local dialog=self.dialog
+    if dialog and not self.resizingDialog then
+        self.resizingDialog=true
+        -- Android broadcasts SetDimensions and ScreenResize in succession.
+        -- Defer until KOReader has finished updating its window stack.
+        UIManager:nextTick(function()
+            self.resizingDialog=nil
+            if not self.closed and self.dialog==dialog then self.resizeDialog() end
+        end)
+    end
     self:refresh(true)
 end
 Shell.onScreenResize = Shell.onSetDimensions
@@ -52,9 +62,20 @@ end
 function Shell:onShow() self:refresh(true) end
 function Shell:onCloseWidget()
     self.closed = true
+    if self.dialog then UIManager:close(self.dialog) end
     self.books:release()
     if self.plugin.shell == self then self.plugin.shell = nil end
     UIManager:setDirty(nil,"full")
+end
+
+function Shell:showDialog(dialog,resize)
+    self.dialog,self.resizeDialog=dialog,resize
+    local onClose=dialog.onCloseWidget
+    dialog.onCloseWidget=function(widget,...)
+        if self.dialog==widget then self.dialog,self.resizeDialog=nil,nil end
+        return onClose(widget,...)
+    end
+    UIManager:show(dialog)
 end
 
 function Shell:notify(s)
@@ -63,6 +84,7 @@ end
 
 function Shell:choose(title,choices)
     local dlg
+    local p=Paint.new(self.plugin,nil,self.dimen.w,self.dimen.h)
     local buttons={}
     for _,choice in ipairs(choices) do
         buttons[#buttons+1]={{text=choice[1],callback=function()
@@ -71,8 +93,36 @@ function Shell:choose(title,choices)
         end}}
     end
     buttons[#buttons+1]={{text="Cancel",callback=function() UIManager:close(dlg) end}}
-    dlg=require("ui/widget/buttondialog"):new{title=title,buttons=buttons}
-    UIManager:show(dlg)
+    for _,row in ipairs(buttons) do
+        row[1].height=p:px(46)
+        row[1].font_size=(p.phone and 16 or 19)*p.fontScale
+        row[1].background=p.surface
+    end
+    dlg=require("ui/widget/buttondialog"):new{
+        title=title,buttons=buttons,use_info_style=false,
+        title_face=require("ui/font"):getFace("tfont",19*p.fontScale),
+        width=math.min(self.dimen.w-p:px(24),p:px(470)),
+    }
+    local frame=dlg.movable[1]
+    frame.radius,frame.color,frame.background=p:px(16),p.rim:getColor8(),p.surface
+    local function label(widget)
+        widget.fgcolor=p.fg:getColor8()
+        if widget.update then widget.bgcolor=p.surface widget:update() end
+    end
+    label(dlg.title_group[1][1])
+    for _,row in ipairs(dlg.buttontable.buttons_layout) do
+        for _,button in ipairs(row) do label(button.label_widget) end
+    end
+    local available=self.dimen.h-dlg.movable:getSize().h
+    if p.phone and available>p:px(32) then
+        dlg.movable:setMovedOffset({x=0,y=math.floor(available/2)-p:px(16)})
+    end
+    self:showDialog(dlg,function()
+        local row=dlg.selected and dlg.selected.y
+        UIManager:close(dlg)
+        self:choose(title,choices)
+        if row and self.dialog.layout then self.dialog:moveFocusTo(1,row) end
+    end)
 end
 
 function Shell:input(title,key,initial,action,submit)
@@ -92,7 +142,10 @@ function Shell:input(title,key,initial,action,submit)
         buttons={{{text="Cancel",id="close",callback=function() store() UIManager:close(dlg) end},
                   {text=action,is_enter_default=true,callback=accept}}},
     }
-    UIManager:show(dlg)
+    self:showDialog(dlg,function()
+        store()
+        dlg:reinit()
+    end)
     dlg:onShowKeyboard()
 end
 
@@ -267,12 +320,13 @@ end
 function Shell:options(title,key,values)
     local choices={}
     for _,v in ipairs(values) do
-        local current=(key=="display" and self.plugin:pref("display","auto") or self[key])==v[1]
+        local current=(key=="display" and self.plugin:pref("display","auto")
+            or key=="accent" and self.plugin:pref("accent","teal") or self[key])==v[1]
         choices[#choices+1]={(current and "✓  " or "")..v[2],function()
             self[key]=v[1]
             if key~="filter" then self.plugin:save(key,v[1]) end
-            if key~="display" then self.index=1 self:filterItems() end
-            self:refresh(key=="display")
+            if key=="sort" or key=="filter" then self.index=1 self:filterItems() end
+            self:refresh(key=="display" or key=="accent")
         end}
     end
     self:choose(title,choices)

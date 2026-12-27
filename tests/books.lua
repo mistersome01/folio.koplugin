@@ -4,6 +4,7 @@
 -- run FOLIO_NATIVE=1 luajit /absolute/project/tests/books.lua from a KOReader
 -- runtime. Both modes keep book data and collection writes in memory.
 local root = arg[0]:match("^(.*[/])tests/books%.lua$") or "./"
+local plugin = os.getenv("FOLIO_PLUGIN_DIR") or root.."folio.koplugin"
 local native = os.getenv("FOLIO_NATIVE") == "1"
 local loaded = package.loaded
 local primary, sd, usb = "/storage/emulated/0", "/storage/12AB-34CD", "/storage/usb1"
@@ -143,7 +144,7 @@ function coll:write(updated)
     if write then return write(self, updated) end
 end
 loaded.readcollection = coll
-local Books = dofile(root.."folio.koplugin/folio_books.lua")
+local Books = dofile(plugin.."/folio_books.lua")
 local books = Books.new(ui)
 
 local places, warning = books:places()
@@ -280,10 +281,10 @@ books:release()
 assert(last:getAllocated() == 0 and #books.covers == 0 and books.bytes == 0)
 if native then
     loaded["libs/libkoreader-lfs"], loaded["ffi/util"] = real_lfs, real_ffi
-    local live_books = dofile(root.."folio.koplugin/folio_books.lua").new(ui)
-    assert(live_books:canBrowse(root.."folio.koplugin"))
-    assert(live_books:folder(root.."folio.koplugin"))
-    assert(not live_books:canBrowse(root.."folio.koplugin/folio_books.lua"))
+    local live_books = dofile(plugin.."/folio_books.lua").new(ui)
+    assert(live_books:canBrowse(plugin))
+    assert(live_books:folder(plugin))
+    assert(not live_books:canBrowse(plugin.."/folio_books.lua"))
     assert(loaded.util.stringLower("Émile") == "émile")
 end
 print("Folio books passed (" .. (native and "KOReader runtime" or "standalone") .. ")")

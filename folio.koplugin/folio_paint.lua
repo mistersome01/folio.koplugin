@@ -22,6 +22,10 @@ local palettes = {
     light = {"f9f6f0","fffefa","e9f1eb","c6e6da","09594f","91ada2","192a27","465954","d2dfd9","e4e4da"},
     dark  = {"0e191c","19282a","182f31","2d5552","9be3cf","49716c","fff7ed","c4d8d3","365251","091012"},
 }
+local accents = {
+    ocean = {light={"e6f1fa","c4dff5","174e7d","527b9c"},dark={"172d43","204f75","abd9fd","6389a9"}},
+    clay  = {light={"fcf0e6","f5d6c2","813d28","986b59"},dark={"322824","603b30","ffccac","987266"}},
+}
 
 function Paint.new(plugin, bb, w, h)
     local self = setmetatable({plugin=plugin, bb=bb},Paint)
@@ -42,6 +46,12 @@ function Paint.new(plugin, bb, w, h)
         self[k] = rgb(palettes[mode][i])
     end
     if color==false then self.mono = true end
+    local accent=accents[plugin:pref("accent","teal")]
+    if accent and not self.mono then
+        local tones=accent[self.dark and "dark" or "light"]
+        self.rail,self.tint,self.accent,self.rim=rgb(tones[1]),rgb(tones[2]),rgb(tones[3]),rgb(tones[4])
+        self.customAccent=true
+    end
     self.white, self.black = rgb("ffffff"), rgb("000000")
     self.contrast = self.dark and self.black or self.white
     self.phone = w/h < 0.68 or w < 620 or h < 465
@@ -58,7 +68,7 @@ end
 local lightBands = {}
 function Paint:glass(x,y,w,h,r)
     self:panel(x,y,w,h,self.rail,r,self.rim,true)
-    if self.ink or self.mono then return end
+    if self.ink or self.mono or self.customAccent then return end
     local bands=lightBands[self.mode]
     if not bands then
         bands={}

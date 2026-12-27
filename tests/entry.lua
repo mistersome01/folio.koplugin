@@ -62,7 +62,7 @@ function manager:close(widget)
 end
 function manager:getTopmostVisibleWidget() return self.top end
 
-local Folio = dofile(root.."folio.koplugin/main.lua")
+local Folio = dofile((os.getenv("FOLIO_PLUGIN_DIR") or root.."folio.koplugin").."/main.lua")
 assert(Folio.name == "folio" and not Folio.is_doc_only)
 local function setup(reading)
     local ui = { menu = {}, document = reading and { file = "Book.epub" } or nil }

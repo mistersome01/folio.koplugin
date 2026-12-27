@@ -1,0 +1,21 @@
+# BOOX Note Air6 C device checklist
+
+These are manual checks for a device test build. The headless tests use simulated storage and screen services. Record the KOReader version, BOOX firmware, display mode and any other active interface plugins with each result.
+
+## First use in portrait
+
+- [ ] Install from the ZIP following [the guide](../INSTALL.md). Start with the normal KOReader file browser. Confirm Tools → Folio home opens and Back returns to the same browser.
+- [ ] Choose Color e-ink. Check text, selected tabs, the progress indicator and cover contrast in daylight. Compare Monochrome and Automatic. Try a host night-mode toggle.
+- [ ] In Places, open internal Books and Downloads, pin a nested folder, use the path and parent button, and verify a restart remembers the folder.
+- [ ] Connect a supported SD card or USB drive. Refresh Places, open a test book, close the book and safely unmount the drive in Android. Confirm a pinned folder on the absent drive offers a route back to Places. Repeat with the home folder lock enabled.
+- [ ] Search for titles and authors. Try missing covers, a long title, non-Latin text and a large folder. Select two test books and add them to a test collection. Undo. Remove an item from the collection and undo again. Verify the book files stay in place.
+
+## Reading and rotation
+
+- [ ] Open an EPUB and a PDF. Use the reading tools for font and spacing changes or page fit. Check contents, search, bookmarks, highlights and navigation back to the book.
+- [ ] Enable Center tap, then disable it. Check native page turns, links, selection, dictionary lookup and other gesture plugins.
+- [ ] Rotate portrait → landscape left → landscape right → portrait on Home, in a nested folder, with a search draft, with selected books and with the reader controls visible. Verify geometry, focus, taps, page position and PDF zoom after each rotation.
+- [ ] Lock rotation, suspend the tablet and wake it. Relaunch KOReader. Check saved preferences and reading position.
+- [ ] If Ink Away is installed, try the page and notebook actions on a test book. Verify split orientation, pen latency, UI exclusion and return to reading. Accelerated pen rendering depends on Ink Away, device firmware and software rotation.
+- [ ] Check TalkBack, large text, keyboard focus and hardware page keys. Compare ghosting and flashes against stock KOReader with the same display settings.
+- [ ] Disable Folio and restart. Confirm the normal library, test books, collections and annotations remain available.
