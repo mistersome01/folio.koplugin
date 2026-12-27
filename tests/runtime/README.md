@@ -1,0 +1,37 @@
+# Headless KOReader checks
+
+Use a writable KOReader runtime for your computer with LuaJIT on the same architecture. Start from the Folio project root. A source archive alone lacks the compiled libraries. The isolated macOS runtime used during development was in `/private/tmp/folio-kor-runtime`. Substitute the directory of your test runtime below.
+
+```sh
+export FOLIO_PROJECT="$PWD"
+cd /private/tmp/folio-kor-runtime
+export KO_DYLD_PREFIX=''
+./luajit "$FOLIO_PROJECT/tests/harness.lua" 930 1240 color home
+./luajit "$FOLIO_PROJECT/tests/harness.lua" 1860 2480 auto all 300
+./luajit "$FOLIO_PROJECT/tests/reader.lua" 930 1240 color
+FOLIO_NATIVE=1 ./luajit "$FOLIO_PROJECT/tests/books.lua"
+```
+
+The shell harness takes width, height, display mode, view and optional DPI in that order. Available display modes are `auto`, `color`, `mono`, `light` and `dark`. Auto simulates a color e-ink device. Mono uses an 8-bit framebuffer. Choose `home`, `library`, `places`, `history`, `collections`, `notes`, `settings`, `tools`, `test` for interactions or `all` for all views and interactions.
+
+Output goes into `shots/` under the current runtime, for example `shots/930x1240-color-home.png`. Run with `FOLIO_DEBUG=1` to print every target or `FOLIO_NO_PNG=1` to paint and check in memory. Use `FOLIO_FIXTURE=empty`, `bare` or `long` to exercise an empty library, missing covers or a long title. With these special libraries `all` skips interactions that assume the default data.
+
+For a quick pass across several display sizes, run the following in the same shell.
+
+```sh
+for mode in light dark color mono
+do
+    for size in 390x844 930x1240 1240x930 1024x768 1440x1024
+    do
+        FOLIO_NO_PNG=1 ./luajit "$FOLIO_PROJECT/tests/harness.lua" "${size%x*}" "${size#*x}" "$mode" all || break 2
+    done
+done
+```
+
+## What this exercises
+
+The harness loads Folio's main plugin, shell, painting and book model on the KOReader frontend. It uses real key matching, gesture ranges, native dialogs, FreeType text widgets, icon and image widgets, blitbuffers, framebuffer rotation and PNG export. It checks that touch centers are reachable, controls stay inside the viewport, focus keys are distinct and targets are at least 44 physical pixels in both directions.
+
+The device, UI manager, dispatcher and document services run in memory. The library fixture supplies invented reading history, folders, collections and simple geometric cover bitmaps. It never opens personal files. Rendering uses KOReader's non-XText path, NanoSVG, LodePNG and nearest-neighbor image scaling. The frontend, resources, fonts, ffi and libs directories must be available at the runtime root. For the lightweight macOS build, libs contained the KOReader blitbuffer, LuaFileSystem and NanoSVG modules, plus FreeType, utf8proc and LodePNG.
+
+These checks cannot measure physical e-ink refresh, hardware rotation, Android permissions, real document loading, pen input or screen reader support. Native shaping and scaling on a device may change line breaks and image detail.

@@ -1,0 +1,452 @@
+-- SPDX-License-Identifier: AGPL-3.0-only
+-- Folio borrows KOReader's library. No private index, directory recursion or
+-- background scanner. Only visible thumbnails should ever open documents.
+local BookList = require("ui/widget/booklist")
+local Collections = require("readcollection")
+local Device = require("device")
+local FileChooser = require("ui/widget/filechooser")
+local FM = require("apps/filemanager/filemanagerutil")
+local History = require("readhistory")
+local Registry = require("document/documentregistry")
+local ffiUtil = require("ffi/util")
+local lfs = require("libs/libkoreader-lfs")
+local util = require("util")
+local _ = require("gettext")
+
+local Books = {}
+Books.__index = Books
+local function isFile(path)
+    return type(path) == "string" and lfs.attributes(path, "mode") == "file"
+end
+
+local function clean(s)
+    return type(s) == "string" and util.trim(s:gsub("%s+", " ")) or ""
+end
+
+-- Read metadata and progress separately, on first use. For example, opening
+-- Home does not parse the sidecars of hundreds of earlier history entries.
+local Record = {}
+function Record:__index(key)
+    if key == "title" or key == "author" or key == "series" then
+        local props
+        if self.ui.document and self.ui.document.file == self.path and self.ui.doc_props then
+            props = self.ui.doc_props
+        elseif self.ui.bookinfo then
+            -- no_open_document reads only cached metadata or user overrides.
+            local ok, p = pcall(self.ui.bookinfo.getDocProps, self.ui.bookinfo, self.path, nil, true)
+            if ok then props = p end
+        end
+        props = type(props) == "table" and props or {}
+        self.title = clean(props.title)
+        if self.title == "" then self.title = FM.splitFileNameType(self.path) end
+        self.author = clean(props.authors)
+        self.series = clean(props.series)
+    elseif (key == "status" or key == "progress") and not rawget(self, "status") then
+        local ok, info = pcall(BookList.getBookInfo, self.path)
+        info = ok and type(info) == "table" and info or {}
+        local p = tonumber(info.percent_finished)
+        local opened = info.been_opened or (info.been_opened == nil and self.last_read ~= nil)
+        if self.ui.document and self.ui.document.file == self.path then
+            local footer = self.ui.view and self.ui.view.footer
+            p = tonumber(footer and footer.percent_finished) or p
+            opened = true
+        end
+        if p then self.progress = math.max(0, math.min(1, p)) end
+        self.status = info.status == "complete" and "finished"
+                   or info.status == "abandoned" and "onhold"
+                   or (opened or (p and p > 0)) and "reading" or "unread"
+    end
+    return rawget(self, key)
+end
+
+function Books.new(ui)
+    local self = setmetatable({ ui = ui, covers = {}, bytes = 0, times = {} }, Books)
+    for _, item in ipairs(History.hist) do
+        if item.file then self.times[item.file] = item.time end
+    end
+    return self
+end
+
+function Books:record(path, modified)
+    return setmetatable({ ui = self.ui, path = path, is_dir = false,
+                          last_read = self.times[path], modified = modified or 0 }, Record)
+end
+
+function Books:history(limit)
+    local out = {}
+    if limit and limit < 1 then return out end
+    for _, item in ipairs(History.hist) do
+        if isFile(item.file) then
+            out[#out+1] = self:record(item.file)
+            if limit and #out >= limit then break end
+        end
+    end
+    return out
+end
+
+function Books:resume()
+    local path = self.ui.document and self.ui.document.file or G_reader_settings:readSetting("lastfile")
+    if isFile(path) then return self:record(path) end
+    return self:history(1)[1]
+end
+
+local function inside(path, root)
+    return path and (root == "/" or path == root or path:sub(1, #root+1) == root.."/")
+end
+
+local function checkDir(path)
+    if type(path) ~= "string" or path == "" then return nil, _("Choose a folder.") end
+    local real = ffiUtil.realpath(path)
+    if not real or lfs.attributes(real, "mode") ~= "directory" then
+        return nil, _("Folder unavailable. Check storage and permissions.")
+    end
+    local home = G_reader_settings:readSetting("home_dir")
+    if home and G_reader_settings:isTrue("lock_home_folder") then
+        local root = ffiUtil.realpath(home)
+        if not root or not inside(real, root) then return nil, _("KOReader’s home folder is locked.") end
+        return real, nil, root
+    end
+    return real
+end
+
+local function readDir(path)
+    local ok, it, handle = pcall(lfs.dir, path)
+    if ok and it then return it, handle end
+    return nil, _("Can’t read this folder. Check storage permissions.")
+end
+
+function Books:canBrowse(path)
+    local dir, msg = checkDir(path)
+    if not dir then return false, msg end
+    local iter, handle = readDir(dir)
+    if not iter then return false, handle end
+    if handle and handle.close then handle:close() end
+    return true
+end
+
+function Books:homeDir()
+    local path = FM.getHomeFolder()
+    if self:canBrowse(path) then return ffiUtil.realpath(path) or path end
+    if self:canBrowse(Device.home_dir) then return ffiUtil.realpath(Device.home_dir) or path end
+    return path
+end
+
+-- Android names its primary shared (usually built-in) volume "external".
+-- KOReader exposes it as Device.home_dir and a second volume via hasExternalSD.
+-- Mount UUIDs alone cannot distinguish an SD card from a USB drive.
+function Books:places()
+    local list, seen, warning = {}, {}
+    local function add(path, kind, title)
+        if type(path) ~= "string" or path == "" then return end
+        local ok, msg = self:canBrowse(path)
+        if not ok then return msg end
+        local real = ffiUtil.realpath(path)
+        if real and not seen[real] then
+            seen[real] = true
+            list[#list+1] = { title = title, path = real, kind = kind }
+        end
+    end
+    local internal = Device.home_dir
+    local locked = G_reader_settings:isTrue("lock_home_folder") and G_reader_settings:readSetting("home_dir")
+    if not locked then warning = add(internal, "internal", _("Internal storage")) end
+    local home = FM.getHomeFolder()
+    local msg = add(home, "home", _("Home folder"))
+    warning = warning or msg
+    if internal then add(ffiUtil.joinPath(internal, "Books"), "home", _("Books")) end
+    if locked then return list, warning end
+    local function removable(path)
+        local label = path:match("([^/]+)/?$") or path
+        local lower = label:lower()
+        local usb = lower:find("usb", 1, true) or lower:find("otg", 1, true)
+        return add(path, usb and "usb" or "external",
+            (usb and _("USB storage") or _("External storage")) .. " · " .. label)
+    end
+    local ok, mounted, external = pcall(Device.hasExternalSD, Device)
+    if ok and mounted and type(external) == "string" and external ~= "" then
+        local ext_warning = removable(external)
+        warning = warning or ext_warning
+    end
+    if Device:isAndroid() then
+        -- Check only direct entries in Android's public volume directory. An
+        -- inaccessible /storage parent is normal on some versions of Android.
+        local iter, handle = readDir("/storage")
+        if iter then
+            local paths = {}
+            for name in iter, handle do
+                if name:sub(1, 1) ~= "." and name ~= "emulated" and name ~= "self" then
+                    paths[#paths+1] = "/storage/" .. name
+                end
+            end
+            table.sort(paths)
+            for _, path in ipairs(paths) do removable(path) end
+        end
+    end
+    return list, warning
+end
+
+function Books:folder(path)
+    local dir, msg, root = checkDir(path)
+    if not dir then return nil, msg end
+    local iter, handle = readDir(dir)
+    if not iter then return nil, handle end
+    local out = {}
+    for name in iter, handle do
+        if name ~= "." and name ~= ".." and name:sub(1, 2) ~= "._"
+                and (FileChooser.show_hidden or name:sub(1, 1) ~= ".") then
+            local file = ffiUtil.joinPath(dir, name)
+            -- Resolve links before listing their targets in a locked library.
+            local attr = (not root or inside(ffiUtil.realpath(file), root)) and lfs.attributes(file)
+            if attr and attr.mode == "directory" and FileChooser:show_dir(name) then
+                out[#out+1] = { path = file, title = name, is_dir = true, author = "", series = "" }
+            elseif attr and attr.mode == "file" and FileChooser:show_file(name)
+                    and Registry:hasProvider(file) then
+                out[#out+1] = self:record(file, attr.modification)
+            end
+        end
+    end
+    return out
+end
+
+function Books:filter(books, query, sort, filter)
+    local out, titles, authors = {}, {}, {}
+    local needle = util.stringLower(clean(query))
+    for _, b in ipairs(books) do
+        local keep = not filter or filter == "all" or b.status == filter
+        if keep and needle ~= "" then
+            local filename = b.path:match("[^/]+$") or b.path
+            local text = table.concat({ b.title, b.author or "", b.series or "", filename }, " ")
+            keep = util.stringLower(text):find(needle, 1, true)
+        end
+        if keep then
+            out[#out+1] = b
+            if b.is_dir or sort == "title" or sort == "author" then
+                titles[b] = util.stringLower(b.title)
+                if sort == "author" and not b.is_dir then
+                    authors[b] = util.stringLower(b.author or "")
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.is_dir and not b.is_dir then return true end
+        if b.is_dir and not a.is_dir then return false end
+        if authors[a] ~= authors[b] then
+            if authors[a] == "" then return false end
+            if authors[b] == "" then return true end
+            return authors[a] < authors[b]
+        end
+        if titles[a] then
+            if titles[a] ~= titles[b] then return titles[a] < titles[b] end
+        elseif (a.last_read or 0) ~= (b.last_read or 0) then
+            return (a.last_read or 0) > (b.last_read or 0)
+        elseif (a.modified or 0) ~= (b.modified or 0) then
+            return (a.modified or 0) > (b.modified or 0)
+        end
+        return a.path < b.path
+    end)
+    return out
+end
+
+function Books:collections()
+    local out = {}
+    for name, entries in pairs(Collections.coll) do
+        local books = {}
+        for path, item in pairs(entries) do
+            if isFile(path) then
+                local b = self:record(path, item.attr and item.attr.modification)
+                b.order = item.order
+                books[#books+1] = b
+            end
+        end
+        table.sort(books, function(a,b)
+            local oa, ob = tonumber(a.order) or math.huge, tonumber(b.order) or math.huge
+            if oa ~= ob then return oa < ob end
+            return a.path < b.path
+        end)
+        local label = name == Collections.default_collection_name and _("Favorites") or name
+        out[#out+1] = { name = name, display_name = label, count = #books, books = books }
+    end
+    table.sort(out, function(a,b)
+        return util.stringLower(a.display_name) < util.stringLower(b.display_name)
+    end)
+    return out
+end
+
+local function saveCollection(name)
+    -- KOReader's write returns nil on success.
+    return Collections:write({ [name] = true }) ~= false
+end
+
+function Books:createCollection(name)
+    name = util.trim(name or "")
+    if name == "" then return nil, _("Enter a collection name.") end
+    if Collections.coll[name] or name == _("Favorites") then return nil, _("That collection already exists.") end
+    local ok, saved = pcall(function()
+        Collections:addCollection(name)
+        return saveCollection(name)
+    end)
+    if not ok or not saved then
+        Collections:removeCollection(name)
+        return nil, _("Couldn’t save this collection.")
+    end
+    return true
+end
+
+-- Only record actual membership changes. Existing members survive undo and
+-- removed books get their manual order back. No book files are ever changed.
+function Books:changeCollection(name, books, add)
+    local collection = Collections.coll[name]
+    if not collection then return nil, _("Collection unavailable.") end
+    local edits, seen = {}, {}
+    for i = 1, #books do
+        local book = books[i]
+        if not book.is_dir then
+            local file = ffiUtil.realpath(book.path)
+            if not isFile(file) then return nil, _("Book unavailable.") end
+            local member = collection[file]
+            if not seen[file] and ((add and not member) or (not add and member)) then
+                edits[#edits+1] = { path = file, before = member }
+                seen[file] = true
+            end
+        end
+    end
+    if #edits == 0 then return nil, _("No books changed.") end
+    local function restore(field)
+        for _, edit in ipairs(edits) do
+            collection[edit.path] = edit[field]
+        end
+    end
+    local ok, saved = pcall(function()
+        for _, edit in ipairs(edits) do
+            if add then
+                Collections:addItem(edit.path, name)
+                edit.after = assert(collection[edit.path])
+            else
+                assert(Collections:removeItem(edit.path, name, true))
+            end
+        end
+        return saveCollection(name)
+    end)
+    if not ok or not saved then
+        restore("before")
+        return nil, _("Couldn’t save this collection.")
+    end
+    return function()
+        if not edits or Collections.coll[name] ~= collection then return nil, _("Collection changed.") end
+        for i = 1, #edits do
+            local edit = edits[i]
+            if collection[edit.path] ~= edit.after then return nil, _("Collection changed.") end
+        end
+        restore("before")
+        local success, written = pcall(saveCollection, name)
+        if not success or not written then
+            restore("after")
+            return nil, _("Couldn’t save this collection.")
+        end
+        edits = nil
+        return true
+    end
+end
+
+local function extractCover(ui, path)
+    -- Own exactly one registry reference, except for the already open book.
+    -- This lets us close even a corrupt document if KOReader's extractor
+    -- throws. Look up the custom cover first so a large book needn't open.
+    local custom = require("docsettings"):findCustomCoverFile(path)
+    local source = custom or path
+    local current = ui.document and ui.document.file == source
+    if not current and not Registry:hasProvider(source) then return end
+    local doc = current and ui.document or Registry:openDocument(source)
+    if not doc then return end
+    local ok, bb = pcall(function()
+        if doc.is_locked then return end
+        if not current and doc.loadDocument and not doc:loadDocument(false) then return end
+        return ui.bookinfo:getCoverImage(doc, nil, true)
+    end)
+    if not current then pcall(doc.close, doc) end
+    if ok then return bb end
+end
+
+local function loadCover(ui, path)
+    -- Use the already loaded Cover Browser implementation, if present. Its
+    -- getBookInfo(path, true) creates an independently owned bitmap.
+    local manager = ui.coverbrowser and package.loaded.bookinfomanager
+    if type(manager) == "table" and manager.getBookInfo then
+        local ok, meta = pcall(manager.getBookInfo, manager, path, true)
+        if ok and type(meta) == "table" then
+            if meta.ignore_cover then
+                if meta.cover_bb then meta.cover_bb:free() end
+                return
+            end
+            if meta.cover_bb then return meta.cover_bb end
+            if meta.cover_fetched and not meta.has_cover then return end
+        end
+    end
+    if ui.bookinfo then
+        local ok, bb = pcall(extractCover, ui, path)
+        if ok then return bb end
+    end
+end
+
+local function fit(bb, w, h)
+    local bw, bh = bb:getWidth(), bb:getHeight()
+    if bw <= 0 or bh <= 0 then return end
+    local ratio = math.min(w / bw, h / bh, 1024 / math.max(bw, bh))
+    local width = math.max(1, math.floor(bw * ratio))
+    local height = math.max(1, math.floor(bh * ratio))
+    return require("ui/renderimage"):scaleBlitBuffer(bb, width, height, false)
+end
+
+-- Returned buffers are borrowed for immediate painting (image_disposable =
+-- false). Entries live until eviction or release; failed covers cost one slot.
+function Books:cover(book, maxw, maxh)
+    if book.is_dir or maxw < 1 or maxh < 1 then return end
+    local list, larger = self.covers
+    for i, entry in ipairs(list) do
+        if entry.path == book.path then
+            if entry.missing or (entry.w == maxw and entry.h == maxh) then
+                if i > 1 then table.insert(list, 1, table.remove(list, i)) end
+                return entry.bb
+            end
+            -- Reuse a larger thumbnail when moving from Home to a list.
+            if entry.bb and entry.w >= maxw and entry.h >= maxh then larger = entry.bb end
+        end
+    end
+    if not larger and not isFile(book.path) then return end
+    local item = { path = book.path, w = maxw, h = maxh, bytes = 0 }
+    local raw = larger or loadCover(self.ui, book.path)
+    if raw then
+        local ok, bb = pcall(fit, raw, maxw, maxh)
+        if larger and ok and bb == raw then return bb end
+        if not larger and (not ok or raw ~= bb) then raw:free() end
+        if ok and bb then
+            item.bb = bb
+            item.bytes = bb:getWidth() * bb:getHeight() * 4
+        end
+    else
+        item.missing = true
+    end
+    self.bytes = self.bytes + item.bytes
+    table.insert(list, 1, item)
+    while #list > 48 or self.bytes > 16 * 1024 * 1024 do
+        local old = table.remove(list)
+        self.bytes = self.bytes - old.bytes
+        if old.bb then old.bb:free() end
+    end
+    return item.bb
+end
+
+function Books:release()
+    for _, item in ipairs(self.covers) do
+        if item.bb then item.bb:free() end
+    end
+    self.covers, self.bytes = {}, 0
+end
+
+function Books:open(book)
+    if not book or book.is_dir or not isFile(book.path) then return nil, _("Book unavailable.") end
+    FM.openFile(self.ui, book.path)
+    return true
+end
+
+return Books

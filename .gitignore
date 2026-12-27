@@ -1,0 +1,7 @@
+.DS_Store
+._*
+/CHECKPOINT.md
+/dist/
+/output/
+/shots/
+*.log

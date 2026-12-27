@@ -1,0 +1,87 @@
+-- Integration checks exercise KOReader's normal key and gesture dispatch.
+return function(plugin, screen, paint)
+    local Key = require("device/key")
+    local Geom = require("ui/geometry")
+    local Event = require("ui/event")
+    local manager = require("ui/uimanager")
+    local shell = plugin.shell
+    local function key(name, modifiers)
+        local event = Event:new("KeyPress", Key:new(name, modifiers or {}))
+        assert(shell:handleEvent(event), "Unhandled key " .. name)
+    end
+    local function target(name)
+        for _, t in ipairs(shell.targets) do
+            if t.label == name or t.key == name then return t end
+        end
+        error("Target missing on " .. shell.tab .. " / " .. name)
+    end
+    local function tap(name, kind)
+        local t = target(name)
+        local pos = Geom:new{ x = math.floor(t.x + t.w/2), y = math.floor(t.y + t.h/2), w = 1, h = 1 }
+        local gesture = { ges = kind or "tap", pos = pos }
+        assert(shell:handleEvent(Event:new("Gesture", gesture)), "Unmatched gesture " .. name)
+    end
+    local function rotate(mode)
+        screen:setRotationMode(mode)
+        plugin:onSetDimensions(screen:getSize())
+        paint()
+        assert(shell.dimen.w == screen:getWidth() and shell.dimen.h == screen:getHeight())
+    end
+
+    shell:go("home")
+    paint()
+    for i = 1, #shell.targets do
+        key("Tab")
+        assert(shell:focusIndex() == i, "Keyboard could not reach " .. shell.targets[i].label)
+    end
+    key("Tab")
+    assert(shell:focusIndex() == 1)
+    key("Tab", { Shift = true })
+    assert(shell:focusIndex() == #shell.targets)
+    tap("Library")
+    assert(shell.tab == "library")
+    paint()
+    local initial = #shell.filtered
+    assert(initial > 2)
+    if shell.perPage < initial then
+        key("PageDown")
+        paint()
+        assert(shell.index > 1)
+        key("PageUp")
+        paint()
+        assert(shell.index == 1)
+    end
+
+    key("F", { Ctrl = true })
+    local input = assert(manager.stack[2])
+    input:addTextToInput("Woolf")
+    paint("search")
+    assert(plugin:pref("search") == "Woolf", "Search draft did not autosave")
+    input.buttons[1][1].callback()
+    key("F", { Ctrl = true })
+    input = assert(manager.stack[2])
+    assert(input:getInputText() == "Woolf", "Missing restored search draft")
+    input.buttons[1][2].callback()
+    paint("result")
+    assert(shell.query == "Woolf" and #shell.filtered == 1)
+    assert(plugin:pref("search") == "")
+    local path = shell.filtered[1].path
+    tap(path, "hold")
+    paint("selection")
+    assert(shell.count == 1 and shell.selected[path])
+    key("Tab")
+    local focus = shell.focusKey
+    for _, mode in ipairs({ 1, 3, 0 }) do
+        rotate(mode)
+        assert(shell.focusKey == focus and shell.query == "Woolf" and shell.selected[path])
+    end
+    key("Back")
+    assert(not shell.selecting)
+    key("Back")
+    assert(shell.query == "" and #shell.filtered == initial)
+
+    shell:go("home")
+    paint()
+    tap("Resume")
+    assert(not plugin.shell and plugin.ui.opened[1] == "The Quiet Sea")
+end
