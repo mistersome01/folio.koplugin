@@ -2,7 +2,8 @@
 -- All settings, events, and storage roots are confined to the test process.
 return function(width, height, dpi, eink, color)
     local project = assert(os.getenv("FOLIO_PROJECT"), "Export FOLIO_PROJECT first")
-    package.path = "frontend/?.lua;" .. project .. "/folio.koplugin/?.lua;" .. package.path
+    local plugin = os.getenv("FOLIO_PLUGIN_DIR") or project .. "/folio.koplugin"
+    package.path = "frontend/?.lua;" .. plugin .. "/?.lua;" .. package.path
     require("ffi").log = function() end
     require("ffi/loadlib")
     -- KOReader's standard LuaJIT includes the Lua 5.2 table helpers.

@@ -194,7 +194,11 @@ end
 
 function Panel:onCloseWidget()
     detach(self)
-    ButtonDialog.onCloseWidget(self)
+    if self.palette.ink then
+        UIManager:setDirty(nil, "partial", self.movable.dimen)
+    else
+        ButtonDialog.onCloseWidget(self)
+    end
 end
 
 function Panel:onClose()
@@ -220,6 +224,7 @@ local function makeRows(plugin, panel, p)
     local ui = plugin.ui
     local font = ui.rolling and ui.font
     local config = font and font.configurable
+    local short = p.h < 385
     local rows, title = {}, nil
 
     local function row(...)
@@ -271,8 +276,9 @@ local function makeRows(plugin, panel, p)
             title = _("More")
             if p.phone then row(bookmark, night) end
             if canWrite(ui) then row(open("writing", _("Writing with Ink Away"))) end
-            row(event("ShowMenu", _("KOReader menu")))
-            row(event("MenuSearch", _("Search menus")))
+            local menu = event("ShowMenu", _("KOReader menu"))
+            local find = event("MenuSearch", _("Search menus"))
+            if short then row(menu, find) else row(menu) row(find) end
             row(action("settings", _("Folio settings"), function() plugin:openSettings() end))
         end
     elseif panel == "writing" then
@@ -316,13 +322,18 @@ local function makeRows(plugin, panel, p)
             button.enabled = before ~= after
             return button
         end
-        row(open("fonts", _("Font") .. "  ·  " .. font.font_face))
+        local fonts = open("fonts", _("Font") .. "  ·  " .. font.font_face)
+        if short and ui.config then
+            row(fonts, event("ShowConfigMenu", _("Page settings")))
+        else
+            row(fonts)
+        end
         row(adjust("smaller", _("Smaller"), "SetFontSize", size, math.max(12, size - 1)),
             adjust("larger", _("Larger"), "SetFontSize", size, math.min(255, size + 1)))
         row(adjust("closer", _("Closer lines"), "SetLineSpace", space, math.max(50, space - 5)),
             adjust("wider", _("Wider lines"), "SetLineSpace", space, math.min(200, space + 5)))
-        title = _("Text size") .. " " .. size .. "    ·    " .. _("Spacing") .. " " .. space .. "%"
-        if ui.config then row(event("ShowConfigMenu", _("Page settings"))) end
+        title = _("Size") .. " " .. size .. "  ·  " .. _("Spacing") .. " " .. space .. "%"
+        if ui.config and not short then row(event("ShowConfigMenu", _("Page settings"))) end
         local undo = plugin._folio_text_undo
         local values = { SetFont = font.font_face, SetFontSize = size, SetLineSpace = space }
         local done = action("done", _("Done"), function() end, true)
@@ -339,7 +350,12 @@ local function makeRows(plugin, panel, p)
     end
     if panel ~= "bars" and panel ~= "text" then
         local back = panel == "fonts" and "text" or panel == "writing" and "more" or "bars"
-        row(action("back", _("Back"), function() present(plugin, back, panel) end))
+        local button = action("back", _("Back"), function() present(plugin, back, panel) end)
+        if short and (panel == "more" or panel == "zoom") and #rows > 0 and #rows[#rows] == 1 then
+            rows[#rows][2] = button
+        else
+            row(button)
+        end
     end
     return rows, title
 end

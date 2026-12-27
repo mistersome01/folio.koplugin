@@ -10,13 +10,27 @@ local screen = dofile(runtime .. "headless.lua")(width, height, dpi,
 local ui = dofile(runtime .. "library.lua")
 local manager = require("ui/uimanager")
 local lfs = require("libs/libkoreader-lfs")
+local Icon = require("ui/widget/iconwidget")
+local resolveIcon = Icon.init
+function Icon:init()
+    resolveIcon(self)
+    assert(self.file ~= "resources/icons/icon-not-found.svg", "Missing KOReader icon " .. self.icon)
+end
+if os.getenv("FOLIO_DEBUG") then
+    local Text = require("ui/widget/textwidget")
+    local drawText = Text.paintTo
+    function Text:paintTo(bb, x, y)
+        drawText(self, bb, x, y)
+        if self:isTruncated() then print("Truncated", self.text, x, y) end
+    end
+end
 local actions, menu = {}, {}
 package.loaded.dispatcher = {
     registerAction = function(_, name, definition) actions[name] = definition end,
 }
 ui.menu = { registerToMainMenu = function(_, widget) widget:addToMainMenu(menu) end }
 function ui:handleEvent(event) self.event = event return true end
-local path = project .. "/folio.koplugin"
+local path = os.getenv("FOLIO_PLUGIN_DIR") or project .. "/folio.koplugin"
 local plugin = dofile(path .. "/main.lua"):new{ ui = ui, path = path }
 assert(actions.folio_home and actions.folio_reading_tools, "Missing dispatcher action")
 plugin:save("display", theme)
@@ -64,12 +78,15 @@ local function paint(name)
 end
 
 local tabs = { "home", "library", "places", "history", "collections", "notes", "settings", "tools" }
+local matched = tab == "test"
 for _, name in ipairs(tabs) do
     if tab == "all" or tab == name then
+        matched = true
         shell:go(name)
         paint(name)
     end
 end
+assert(matched, "Unknown view " .. tab)
 if tab == "test" or (tab == "all" and not fixture) then
     dofile(runtime .. "actions.lua")(plugin, screen, paint)
 end

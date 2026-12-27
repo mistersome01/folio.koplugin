@@ -16,7 +16,7 @@ The shell harness takes width, height, display mode, view and optional DPI in th
 
 Output goes into `shots/` under the current runtime, for example `shots/930x1240-color-home.png`. Run with `FOLIO_DEBUG=1` to print every target or `FOLIO_NO_PNG=1` to paint and check in memory. Use `FOLIO_FIXTURE=empty`, `bare` or `long` to exercise an empty library, missing covers or a long title. With these special libraries `all` skips interactions that assume the default data.
 
-For a quick pass across several display sizes, run the following in the same shell.
+To test an extracted release ZIP, set `FOLIO_PLUGIN_DIR` to the absolute path of its `folio.koplugin` directory. Leave `FOLIO_PROJECT` pointing to this checkout, where the tests live. For a quick pass across several display sizes, run the following in the same shell.
 
 ```sh
 for mode in light dark color mono

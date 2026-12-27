@@ -28,7 +28,7 @@ local titles = {
 }
 if scenario == "empty" then titles, folders[home] = {}, {} end
 if scenario == "long" then
-    titles[1][1], titles[1][2] = titles[9][1], "An Author with a Very Long Name"
+    titles[1][1], titles[1][2] = "The Quiet Sea and the History of Tides", "An Author with a Very Long Name"
 end
 
 -- These simple test covers exercise the same resize and cache path as
