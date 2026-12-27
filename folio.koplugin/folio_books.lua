@@ -149,10 +149,12 @@ function Books:places()
     local internal = Device.home_dir
     local locked = G_reader_settings:isTrue("lock_home_folder") and G_reader_settings:readSetting("home_dir")
     if not locked then warning = add(internal, "internal", _("Internal storage")) end
-    local home = FM.getHomeFolder()
-    local msg = add(home, "home", _("Home folder"))
+    if internal then
+        add(ffiUtil.joinPath(internal, "Books"), "books", _("Books"))
+        if Device:isAndroid() then add(ffiUtil.joinPath(internal, "Download"), "downloads", _("Downloads")) end
+    end
+    local msg = add(FM.getHomeFolder(), "home", _("Home folder"))
     warning = warning or msg
-    if internal then add(ffiUtil.joinPath(internal, "Books"), "home", _("Books")) end
     if locked then return list, warning end
     local function removable(path)
         local label = path:match("([^/]+)/?$") or path

@@ -27,6 +27,10 @@ function Paint.new(plugin, bb, w, h)
     local self = setmetatable({plugin=plugin, bb=bb},Paint)
     local mode = plugin:pref("display", "auto")
     local eink = Device.hasEinkScreen and Device:hasEinkScreen()
+    -- Older Android launchers may not yet include this model. This fallback
+    -- only changes composition, never the device driver or refresh API.
+    local model = tostring(Device.model or ""):lower():gsub("[^a-z0-9]","")
+    if model:find("noteair6c",1,true) then eink=true end
     local color = Screen.isColorEnabled and Screen:isColorEnabled()
     if mode == "auto" or not palettes[mode] then
         mode = eink and (color and "color" or "mono") or "light"
@@ -37,7 +41,7 @@ function Paint.new(plugin, bb, w, h)
     for i,k in ipairs({"bg","surface","rail","tint","accent","rim","fg","dim","line","shadow"}) do
         self[k] = rgb(palettes[mode][i])
     end
-    if not color and mode == "color" then self.mono = true end
+    if color==false then self.mono = true end
     self.white, self.black = rgb("ffffff"), rgb("000000")
     self.contrast = self.dark and self.black or self.white
     self.phone = w/h < 0.68 or w < 620 or h < 465
@@ -47,6 +51,36 @@ function Paint.new(plugin, bb, w, h)
     self.fontScale = self.scale/(Screen:scaleBySize(100)/100)
     self.edge = max(1/self.scale, self.ink and 1.6 or 1.1)
     return self
+end
+
+-- Diffuse the color behind the rail once into a small gradient. No capture
+-- of the book page, timed redraws or GPU compositing are required.
+local lightBands = {}
+function Paint:glass(x,y,w,h,r)
+    self:panel(x,y,w,h,self.rail,r,self.rim,true)
+    if self.ink or self.mono then return end
+    local bands=lightBands[self.mode]
+    if not bands then
+        bands={}
+        local from=self.dark and {36,64,67} or {249,253,249}
+        local to=self.dark and {31,42,48} or {230,239,234}
+        local middle=self.dark and {20,43,45} or {216,234,226}
+        for i=0,63 do
+            local t=i/63
+            local function channel(n)
+                return round(from[n]*(1-t)^2+middle[n]*2*t*(1-t)+to[n]*t^2)
+            end
+            bands[i]=BB.ColorRGB32(channel(1),channel(2),channel(3),255)
+        end
+        lightBands[self.mode]=bands
+    end
+    local t=self.edge
+    local dy=(h-2*t)/64
+    for i=0,63 do
+        local d=max(0,r-t-min(i,63-i)*dy)
+        local dx=r-math.sqrt(max(0,(r-t)^2-d*d))
+        self:rect(x+dx,y+t+dy*i,w-2*dx,dy,bands[i])
+    end
 end
 
 function Paint:px(n) return round(n*self.scale) end

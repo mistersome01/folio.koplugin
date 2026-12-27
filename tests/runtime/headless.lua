@@ -48,7 +48,10 @@ return function(width, height, dpi, eink, color)
         stack = {}, setDirty = noop, forceRePaint = noop, scheduleIn = noop, unschedule = noop,
         nextTick = function(_, fn) return fn() end,
         show = function(self, widget)
-            table.insert(self.stack, widget)
+            -- As in UIManager:show, ordinary dialogs go beneath modal widgets.
+            local i=#self.stack
+            while i>0 and not widget.modal and self.stack[i].modal do i=i-1 end
+            table.insert(self.stack, i+1, widget)
             if widget.onShow then widget:onShow() end
         end,
         close = function(self, widget)

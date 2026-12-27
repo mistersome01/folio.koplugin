@@ -77,7 +77,7 @@ local function paint(name)
     end
 end
 
-local tabs = { "home", "library", "places", "history", "collections", "notes", "settings", "tools" }
+local tabs = { "home", "library", "places", "history", "collections", "notes", "settings", "tools", "about", "storage" }
 local matched = tab == "test"
 for _, name in ipairs(tabs) do
     if tab == "all" or tab == name then

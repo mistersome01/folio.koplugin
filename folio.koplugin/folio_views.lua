@@ -38,11 +38,11 @@ local function navigation(s,p)
     if tab=="collection" or tab=="pick" then tab="collections" end
     if tab=="about" then tab="settings" end
     local phone,wide=p.phone,p.wide
-    local gap=phone and 8 or 12
+    local gap=phone and (p.h<380 and 4 or 8) or 12
     local rw=phone and p.w-gap*2 or wide and min(232,p.w*.172) or max(103,p.w*.128)
-    local rh=phone and (p.h<500 and 56 or 70) or p.h-gap*2
+    local rh=phone and (p.h<380 and 52 or p.h<500 and 56 or 70) or p.h-gap*2
     local rx,ry=gap,phone and p.h-gap-rh or gap
-    p:panel(rx,ry,rw,rh,p.rail,phone and 26 or 30,p.rim,true)
+    p:glass(rx,ry,rw,rh,phone and 26 or 30)
     local top=min(148,max(92,p.h*.14))
     if not phone then
         if wide then
@@ -56,9 +56,10 @@ local function navigation(s,p)
     local step=phone and rw/5 or min(wide and 75 or 122,(rh-top-8)/5)
     for i,item in ipairs(tabs) do
         local id,title,icon=unpack(item)
-        local x=phone and rx+(i-1)*step or rx+6
+        local extra=phone and min(16,step*.18) or 0
+        local x=phone and rx+(i-1)*(step-extra/4)+(i>3 and extra*1.25 or 0) or rx+6
         local y=phone and ry+4 or i==5 and ry+rh-step-4 or ry+top+(i-1)*step
-        local w=phone and step or rw-12
+        local w=phone and (i==3 and step+extra or step-extra/4) or rw-12
         local h=phone and rh-8 or step
         if id==tab then
             local margin=phone and 2 or 5
@@ -70,14 +71,14 @@ local function navigation(s,p)
         else
             local size=phone and min(25,h*.46) or min(37,h*.38)
             p:icon(icon,x+w/2,y+h*.35,size)
-            local fs=phone and min(12,(w-3)/6.1) or min(18,(w-2)/5.9)
+            local fs=phone and min(13,(step+extra-4)/6.1) or min(18,(w-2)/5.9)
             p:text(title,x+1,y+h*.55,w-2,h*.32,fs,"bold",nil,"center")
         end
         s:target(x,y,w,h,title,function() s:go(id) end)
     end
     s.x=phone and 12 or rx+rw+gap*1.4
     s.w=p.w-s.x-(phone and 12 or 18)
-    s.bottom=phone and ry-8 or p.h-16
+    s.bottom=phone and ry-gap or p.h-16
 end
 
 local function header(s,p)
@@ -102,17 +103,21 @@ local function header(s,p)
     elseif s.tab=="places" then
         action("info","Storage help",function() s:go("storage",nil,false,true) end)
     end
+    if s.undo and s.bottom-h-3<=300 then
+        right=right-82
+        button(s,right,y,82,side,"Undo",function() s:undoChange() end,true)
+    end
     if s.tab~="home" and s.tab~="tools" and (#s.stack>0 or s.tab=="history" or s.tab=="collection") then
         button(s,x,y,side,side,"",function() s:back() end,false,"chevron.left","Back")
         x=x+side+6
     end
     local title=heading[s.tab] or s.collectionTitle or "Folio"
     p:text(title,x+4,0,right-x-5,h,p.phone and 29 or min(50,h*.54),"serif")
-    return h+3
+    return h+(p.h<380 and 0 or 3)
 end
 
 local function pages(s,p,total,top,capacity,anchor)
-    local h=p.phone and 48 or 56
+    local h=p.phone and (p.h<380 and 44 or 48) or 56
     local count=capacity(s.bottom-top)
     local paginate=total>count
     local y=s.bottom-(paginate and h or 0)
@@ -143,6 +148,11 @@ local function bookTile(s,p,b,x,y,w,h,home)
         p:icon("appbar.filebrowser",x+w/2,y+gap+ih*.49,min(iw,ih)*.5)
     elseif ih>=44 then art=p:cover(s.books,b,x+gap,y+gap,iw,ih) end
     local caption=home and art and b.author and b.author~="" and b.author or b.title
+    if home and art and caption==b.author and #caption*fs*.54>iw then
+        -- Keep surnames visible on small covers without cutting into UTF-8.
+        local given,surname=caption:match("^([A-Za-z])[%a. ]+ ([%a'-]+)$")
+        if given then caption=given..". "..surname end
+    end
     p:text(caption,x+gap,y+h-footer-gap*.5,iw,footer,fs,"bold",nil,"center")
     if s.selecting and not b.is_dir then
         local d=min(36,w*.23)
@@ -153,6 +163,7 @@ local function bookTile(s,p,b,x,y,w,h,home)
         not home and function() s:bookAction(b,true) end or nil,b.path)
 end
 
+local places
 local function home(s,p,y)
     local x,w,b=s.x,s.w,s.current
     local room=s.bottom-y
@@ -200,7 +211,11 @@ local function home(s,p,y)
     y=y+h+6
     if s.bottom-y<145 then return end
     if #s.recent==0 then
-        if b then button(s,x,y+6,min(w,245),54,"Browse storage",function() s:go("places") end) end
+        if b then button(s,x,y+6,min(w,245),54,"Browse storage",function() s:go("places") end)
+        elseif s.bottom-y>=205 then
+            p:text("Places",x+5,y,w-10,60,compact and 23 or 34,"serif")
+            places(s,p,y+60)
+        end
         return
     end
     local line=compact and 50 or 72
@@ -211,7 +226,7 @@ local function home(s,p,y)
     s:target(x+w-bw,y,bw,line,"See all",function() s:go("history",nil,false,true) end)
     y=y+line
     local cols=compact and max(2,floor(w/160)) or p.wide and 5 or 3
-    local rows=(not p.wide and s.bottom-y>=min(w/cols*2.28,470)) and 2 or 1
+    local rows=(not p.wide and s.bottom-y>=min(w/cols*(compact and 1.95 or 2.28),470)) and 2 or 1
     local row=min((s.bottom-y)/rows,w/cols*1.55+34)
     local width=w/cols
     for i=1,min(#s.recent,cols*rows) do
@@ -222,7 +237,7 @@ end
 local function itemRow(s,p,x,y,w,h,item)
     local center=y+h/2
     local iw=p.phone and 46 or 68
-    local right=item.value and min(w*.36,195) or 0
+    local right=item.value and min(w*.36,max(40,#item.value*(p.phone and 9 or 13)+12)) or 0
     local gutter=item.action and (p.phone and 28 or 42) or 12
     local fs=p.phone and 16 or 22
     if item.selected then p:rect(x+2,y+2,w-4,h-4,p.tint,14) end
@@ -254,10 +269,20 @@ local function rows(s,p,y,items,rh)
     rh=min(available,rh)
     local count=min(s.perPage,#items-s.index+1)
     if count<=0 then return end
-    p:panel(x,y,w,rh*count,p.surface,18,p.rim,true)
+    -- Keep related tasks together while preserving fixed-size rows and paging.
+    local gap=p.phone and 9 or 16
+    local start=0
     for i=0,count-1 do
-        if i>0 then p:rect(x+(p.phone and 48 or 68),y,w-(p.phone and 60 or 86),p.edge,p.line) end
-        itemRow(s,p,x,y,w,rh,items[s.index+i])
+        local item=items[s.index+i]
+        if i==start then
+            local last=i
+            while last<count-1 and not items[s.index+last+1].section do last=last+1 end
+            start=last+1
+            p:panel(x,y,w,rh*(last-i+1)-(start<count and gap or 0),p.surface,18,p.rim,true)
+        else
+            p:rect(x+(p.phone and 48 or 68),y,w-(p.phone and 60 or 86),p.edge,p.line)
+        end
+        itemRow(s,p,x,y,w,rh-((i+1==start and start<count) and gap or 0),item)
         y=y+rh
     end
 end
@@ -312,7 +337,7 @@ end
 local function library(s,p,y)
     local x,w=s.x,s.w
     local h=p.phone and 48 or 56
-    if s.tab=="library" then
+    if s.tab=="library" and not (p.h<380 and s.query~="") then
         local pinned=s:isPinned(s.path)
         button(s,x,y,h,h,"",function() s:up() end,false,"chevron.up","Up")
         button(s,x+w-h,y,h,h,"",function() s:pin(s.path) end,false,pinned and "star.full" or "star.empty",pinned and "Unpin folder" or "Pin folder")
@@ -323,7 +348,7 @@ local function library(s,p,y)
         if #text*10>pathWidth and s.path~=s.root then text="…  ›  "..(s.path:match("[^/]+$") or s.path) end
         p:text(text,x+h+bw+12,y,pathWidth,h,p.phone and 14 or 19,"bold")
         s:target(x+h+bw+4,y,w-h*2-bw-4,h,"Folder path",function()
-            s:choose(s:folderLabel().."\n"..s.path,{{"Show storage",function() s:go("places") end}})
+            s:breadcrumbs()
         end)
         y=y+h+6
     end
@@ -381,7 +406,7 @@ local function collections(s,p,y)
     rows(s,p,y,items,p.phone and 84 or 116)
 end
 
-local function places(s,p,y)
+places=function(s,p,y)
     local items,known={},{}
     local function add(path,title,sub,pin)
         known[path]=true
@@ -389,16 +414,19 @@ local function places(s,p,y)
             action=function() s:go("library",path,false,true) end,
             hold=pin and function() s:pin(path) end or nil}
     end
-    for _,v in ipairs(s.items) do
+    for _,v in ipairs(s.items or {}) do
         local sub=v.kind=="internal" and "Books, downloads and folders" or
+            v.kind=="books" and "Books on this device" or v.kind=="downloads" and "Files saved on this device" or
             (v.kind=="usb" or v.kind=="external") and "Removable storage" or v.path
         add(v.path,v.title,sub,s:isPinned(v.path))
     end
     for _,path in ipairs(s.plugin:pref("pins",{})) do
         if not known[path] then add(path,path:match("[^/]+$") or path,"Pinned  ·  "..path,true) end
     end
-    items[#items+1]={title="Refresh storage",sub=s.err or "Check for a card or USB drive",icon="appbar.rotation",
-        action=function() s:load() s:refresh(true) end}
+    if s.tab=="places" then
+        items[#items+1]={title="Refresh storage",sub=s.err or "Check for a card or USB drive",icon="appbar.rotation",
+            section=true,action=function() s:load() s:refresh(true) end}
+    end
     rows(s,p,y,items,p.phone and 78 or 100)
 end
 
@@ -424,30 +452,41 @@ local function menus(s,p,y)
     end
     if s.tab=="settings" then
         add("Display","appbar.contrast",nil,function() s:options("Display","display",modes) end,label(modes,plugin:pref("display","auto")))
-        toggle("Book covers","book.opened","Use artwork from each book","covers",true)
-        toggle("Home artwork","home","In light and color e-ink modes","art",true)
-        toggle("Start in Folio","appbar.filebrowser","When the file browser opens","startup",false)
-        toggle("Center tap","appbar.navigation","Show reading tools in a book","center_tap",false,function(enabled)
+        toggle("Book covers","book.opened","Show original covers","covers",true)
+        toggle("Home artwork","home","Light and color e-ink","art",true)
+        toggle("Start in Folio","appbar.filebrowser","Open with file browser","startup",false)
+        items[#items].section=true
+        toggle("Center tap","appbar.navigation","Show reading tools","center_tap",false,function(enabled)
             if s.ui.document then require("folio_reader").configure(plugin,enabled) end
         end)
         add("About Folio","info","Credits and license",link("about"))
+        items[#items].section=true
         leave()
     elseif s.tab=="tools" then
         if s.ui.document then add("Reading tools","appbar.textsize","Page, text and writing",function() plugin:onFolioReadingTools() end) end
-        add("Browse storage","appbar.filebrowser","Internal storage, cards and pinned folders",link("places"))
+        add("Browse storage","appbar.filebrowser","Internal, removable and pinned",link("places"))
         add("Reading history","book.opened","Recently opened books",link("history"))
-        if not s.ui.document then add("Find a file","appbar.search","Search folders with KOReader",native("ShowFileSearch")) end
+        add("Find a file","appbar.search","Search folders with KOReader",native("ShowFileSearch"))
         add("Folio settings","appbar.settings","Display, covers and gestures",link("settings"))
+        items[#items].section=true
         add("Search KOReader menu","appbar.search","Find an action by name",native("MenuSearch"))
         add("Full KOReader menu","appbar.menu","All settings and plugins",native("ShowMenu"))
         leave()
+        items[#items].section=true
     elseif s.tab=="notes" then
         if s.ui.document then
             add("In this book","bookmark","Notes, highlights and bookmarks",native("ShowBookmark"))
             add("Reading tools","edit","Writing and page controls",function() plugin:onFolioReadingTools() end)
         else
-            add("Browse annotations","bookmark","Choose books, a collection or a folder",native("ShowBookmarkBrowser"))
-            add("Reading history","book.opened","Reopen a book to write or highlight",link("history"))
+            add("Browse annotations","bookmark","Choose a collection or folder",native("ShowBookmarkBrowser"))
+        end
+        local first=true
+        for _,book in ipairs(s.items) do
+            if not s.ui.document or book.path~=s.ui.document.file then
+                items[#items+1]={title=book.title,book=book,sub="Notes and highlights",key=book.path,section=first,
+                    action=function() s:annotations(book) end}
+                first=false
+            end
         end
     elseif s.tab=="storage" then
         add("Missing a drive?","appbar.filebrowser","Check the card or USB connection.")

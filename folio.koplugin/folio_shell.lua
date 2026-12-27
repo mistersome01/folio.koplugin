@@ -8,12 +8,14 @@ local GestureRange = require("ui/gesturerange")
 local Geom = require("ui/geometry")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
-local Shell = InputContainer:extend{ name="Folio", covers_fullscreen=true, modal=true }
+-- Standard dialogs must be able to sit above Folio. A modal shell would
+-- put KOReader's search, sort and settings dialogs behind the opaque page.
+local Shell = InputContainer:extend{ name="Folio", covers_fullscreen=true, stop_events_propagation=true }
 local function trim(s) return s:match("^%s*(.-)%s*$") end
 
 function Shell:init()
     self.books = Books.new(self.ui)
-    self.targets, self.selected, self.stack = {}, {}, {}
+    self.targets, self.selected, self.stack, self.positions = {}, {}, {}, {}
     self.index, self.perPage = 1, 1
     self.sort = self.plugin:pref("sort","recent")
     self.list = self.plugin:pref("list",false)
@@ -99,6 +101,8 @@ function Shell:load()
     if self.tab=="library" then
         self.items,self.err=self.books:folder(self.path)
         if self.items then self.plugin:save("folder",self.path) end
+    elseif self.tab=="notes" then
+        self.items=self.books:history(5)
     elseif self.tab=="places" then
         self.items,self.err=self.books:places()
     elseif self.tab=="history" then self.items=self.books:history()
@@ -114,6 +118,7 @@ function Shell:load()
         end
     elseif self.tab=="home" then
         self.current=self.books:resume()
+        if not self.current then self.items=self.books:places() end
         self.recent={}
         for _,item in ipairs(self.books:history(7)) do
             if not self.current or item.path~=self.current.path then
@@ -132,19 +137,27 @@ function Shell:filterItems()
 end
 
 function Shell:go(tab,path,initial,push)
+    if self.filtered and not self.err then
+        self.positions[self.tab..(self.path or "")]={index=self.index,query=self.query,filter=self.filter}
+    end
     if push then
         self.stack[#self.stack+1]={tab=self.tab,path=self.path,index=self.index,query=self.query,
-            filter=self.filter,focusKey=self.focusKey,root=self.root,rootTitle=self.rootTitle}
+            filter=self.filter,focusKey=self.focusKey,root=self.root,rootTitle=self.rootTitle,
+            selected=self.selected,selecting=self.selecting,count=self.count}
     else
         self.stack={}
         self.root,self.rootTitle=nil,nil
     end
+    local restore=not push and not path
     if tab=="library" and not path then
         path=self.plugin:pref("folder")
         if not path or path=="" then tab="places" end
     end
     self.tab,self.path=tab,path
     self.query,self.filter,self.index,self.focusKey="","all",1,nil
+    local pos=restore and self.positions[tab..(path or "")]
+    if pos then self.query,self.filter,self.index=pos.query,pos.filter,pos.index end
+    if tab=="places" then self.root,self.rootTitle=nil,nil end
     if tab~="pick" then self:clearSelection() end
     if tab=="library" and not self.root then self:findRoot() end
     self:load()
@@ -177,12 +190,29 @@ function Shell:back()
     if last then
         self.tab,self.path,self.query,self.filter,self.index=last.tab,last.path,last.query,last.filter,last.index
         self.focusKey,self.root,self.rootTitle=last.focusKey,last.root,last.rootTitle
+        self.selected,self.selecting,self.count=last.selected,last.selecting,last.count
         self:load()
         self:refresh()
     elseif self.tab=="library" then self:up()
     elseif self.tab=="collection" then self:go("collections")
     elseif self.tab=="home" then self.plugin:exitShell()
     else self:go("home") end
+end
+
+function Shell:breadcrumbs()
+    local choices={}
+    local path=self.path
+    while path and path~=self.root and #path>#self.root do
+        path=path:match("^(.*)/[^/]+$")
+        if path and #path>=#self.root then
+            local dest=path
+            local label=dest==self.root and self.rootTitle or dest:match("[^/]+$")
+            choices[#choices+1]={label,function() self:go("library",dest,false,true) end}
+            if #choices==4 then break end
+        end
+    end
+    choices[#choices+1]={"All places",function() self:go("places") end}
+    self:choose(self.path,choices)
 end
 
 function Shell:up()
@@ -216,7 +246,13 @@ function Shell:setQuery(text)
 end
 
 function Shell:onFolioSearch()
-    if self.tab=="collections" or self.tab=="pick" then
+    if self.tab=="home" or self.tab=="places" then
+        self:choose("Find a book",{
+            {"Search folders",function() self.plugin:native("ShowFileSearch") end},
+            {"Search recent books",function() self:go("history",nil,false,true) self:onFolioSearch() end},
+            {"Browse storage",function() self:go("places") end},
+        })
+    elseif self.tab=="collections" or self.tab=="pick" then
         self:input("Search collections","collection_search",self.query,"Search",function(q) self:setQuery(q) end)
     elseif self.tab=="settings" or self.tab=="tools" then
         self.plugin:native("MenuSearch")
@@ -277,8 +313,16 @@ function Shell:changeCollection(name,add)
     if not undo then self:notify(err) return end
     self.undo=undo
     self.undoLabel=add and "Added to collection" or "Removed from collection"
-    self:clearSelection()
     if self.tab=="pick" then self.query="" self:back() else self:load() self:refresh() end
+    self:clearSelection()
+end
+
+function Shell:annotations(book)
+    local ok, browser=pcall(require,"ui/widget/bookmarkbrowser")
+    if not ok then self:notify("Update KOReader to browse annotations.") return end
+    self.plugin:exitShell()
+    local shown=pcall(function() browser:new{ui=self.ui}:show({[book.path]=true}) end)
+    if not shown then self:notify("Couldn’t open this book’s annotations.") end
 end
 
 function Shell:undoChange()
