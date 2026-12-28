@@ -8,6 +8,8 @@ These are manual checks for a device test build. The headless tests use simulate
 - [ ] Choose Color e-ink. Check text, selected tabs, the progress indicator and cover contrast in daylight. Compare Monochrome and Automatic. Try a host night-mode toggle.
 - [ ] In Places, open internal Books and Downloads, pin a nested folder, use the path and parent button, and verify a restart remembers the folder.
 - [ ] Connect a supported SD card or USB drive. Refresh Places, open a test book, close the book and safely unmount the drive in Android. Confirm a pinned folder on the absent drive offers a route back to Places. Repeat with the home folder lock enabled.
+- [ ] Name the drive in Folio and pin it. Verify the label survives a restart and that Android still shows the original volume name. Unpin it and restore the original name.
+- [ ] Use two test books with similar names on different drives. Search from Home, narrow by drive, choose Folder and return to results. Stop a long search, retry, rotate in both directions and check touch responsiveness while scanning. Verify that a locked home folder excludes outside paths.
 - [ ] Search for titles and authors. Try missing covers, a long title, non-Latin text and a large folder. Select two test books and add them to a test collection. Undo. Remove an item from the collection and undo again. Verify the book files stay in place.
 
 ## Reading and rotation

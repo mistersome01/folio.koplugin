@@ -1,4 +1,4 @@
-# Folio 0.1.0 for KOReader
+# Folio 0.2.0 for KOReader
 
 Folio adds Home, a book browser and quick reading controls to KOReader. This is an early build for device testing. Keep a current backup of your KOReader settings and book sidecars before trying a new plugin.
 
@@ -12,10 +12,19 @@ Folio adds Home, a book browser and quick reading controls to KOReader. This is 
 
 ## Find a book
 
+From Home, tap the magnifier and type part of the file name. You can also use **Menu → Find a book**.
+
+- **Search** checks file names across available drives. Tap **All storage** to choose one drive or tap the search words to edit them. For title and author metadata, use **Search recent titles and authors**.
+- Tap a result to read it. Tap **Folder** to open the containing folder with that book highlighted. Back returns to the results.
+- **Stop** keeps the matches found so far. **Retry** starts a fresh scan. If a drive is unavailable, reconnect it and try again. Refine the search if it reaches 300 books or 10,000 folders.
+
+## Browse storage
+
 - Choose **Library → Places**. On first use, Library opens Places directly. Internal storage, Books, Downloads and recognized removable drives appear when accessible. The home folder can also appear. Identical paths appear once.
 - Open a folder. The **up arrow** goes to its parent. Tap the **folder name** to see the full path and jump up several levels. Tap the **star** to pin or unpin this folder. A pinned folder remains in Places when a drive is detached.
 - After inserting a card or connecting a drive, choose **Refresh storage**. A volume number can identify either a card or a USB drive. If it stays missing, check Android file access for KOReader, the drive mount and KOReader's home folder lock. Folio cannot grant storage access.
-- Use the magnifier inside Library to search the current folder by file name or known metadata. Choose **Menu → Find a file** for KOReader's wider search with subfolders. That search uses KOReader's own current, book or home folder.
+- Tap **Edit → Name in Folio** beside a removable drive or pinned folder. For example, name a drive “Travel card.” Use **Edit → Use original name** to undo the label. The actual storage names never change.
+- Inside Library, the magnifier searches the current folder by file name or known metadata. **Find file names in subfolders** includes the folder's descendants. Use KOReader's full menu for its own advanced file search.
 - Tap **Select** or hold a book. Tap more books, then **Add to**. Choose or create a collection. In a collection, **Remove** changes membership only. **Undo** reverses the last membership change in the open Folio session.
 
 ## Read and take notes

@@ -41,6 +41,8 @@ FOLIO_PLUGIN_DIR="$work/folio.koplugin" sh tests/run.sh /path/to/runtime
 
 The suite checks the plugin entry point, the book model in two environments, 55 shell runs, 55 reader runs and 72 additional library fixtures. Set `FOLIO_READER_SHOTS=1` when running tests/reader.lua directly to render previews of the reading controls.
 
+The shell interactions exercise the search task with a controlled callback queue, including a late callback after cancellation, stop and retry, suspend and resume, matching file names on two drives, opening the correct folder and rotating it. They also verify per-drive label drafts, pinning, unpinning and resetting the original name. Model tests cover inaccessible folders, the home lock, symbolic links, result limits and directory handle cleanup. The native model run also walks the extracted plugin folder with real LuaFileSystem.
+
 ## What this exercises
 
 The harness loads Folio's main plugin, shell, painting and book model on the KOReader frontend. It uses real key matching, gesture ranges, native dialogs, FreeType text widgets, icon and image widgets, blitbuffers, framebuffer rotation and PNG export. It checks that touch centers are reachable, controls stay inside the viewport, focus keys are distinct and targets are at least 44 physical pixels in both directions.

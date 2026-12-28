@@ -150,13 +150,22 @@ local books = Books.new(ui)
 local places, warning = books:places()
 assert(#places == 4 and not warning and places[1].path == primary)
 assert(places[2].path == home and places[3].path == sd and places[4].kind == "usb")
+local labeled=Books.new(ui,{[sd]="Travel card"})
+local shortcuts=labeled:shortcuts({sd,sd,home.."/Bookshelf"})
+assert(#shortcuts==5 and shortcuts[1].title=="Travel card" and shortcuts[1].pinned)
+assert(shortcuts[2].title=="Bookshelf" and shortcuts[3].section)
+assert(labeled:searchFiles("other"):location(sd)=="Travel card")
 denied["/storage"], denied[sd] = true, true
+shortcuts=labeled:shortcuts({sd})
+assert(shortcuts[1].offline and shortcuts[1].title=="Travel card")
 places, warning = books:places()
 assert(#places == 2 and warning and not books:canBrowse(sd) and not books:folder(sd))
 denied["/storage"], denied[sd] = nil, nil
 assert(books:homeDir() == home and books:canBrowse("/sdcard"))
 assert(#books:folder(home) == 6)
 settings.lock_home_folder = true
+shortcuts=labeled:shortcuts({sd,home.."/Bookshelf"})
+assert(#shortcuts==2 and shortcuts[1].title=="Bookshelf" and shortcuts[2].path==home)
 assert(not books:canBrowse(home.."helf") and not books:folder(home.."/Elsewhere"))
 assert(#books:places() == 1 and #books:folder(home) == 4)
 loaded["ui/widget/filechooser"].show_hidden = true

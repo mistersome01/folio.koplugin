@@ -15,7 +15,7 @@ local Shell = InputContainer:extend{ name="Folio", covers_fullscreen=true, stop_
 local function trim(s) return s:match("^%s*(.-)%s*$") end
 
 function Shell:init()
-    self.books = Books.new(self.ui)
+    self.books = Books.new(self.ui,self.plugin:pref("place_names",{}))
     self.targets, self.selected, self.stack, self.positions = {}, {}, {}, {}
     self.index, self.perPage = 1, 1
     self.sort = self.plugin:pref("sort","recent")
@@ -61,6 +61,19 @@ function Shell:refresh(full)
     UIManager:setDirty(self,full and "full" or "ui")
 end
 function Shell:onShow() self:refresh(true) end
+function Shell:onSuspend()
+    self:stopSearch()
+end
+
+function Shell:onResume()
+    -- Android can remount storage while KOReader is in the background.
+    if self.closed then return end
+    if self.tab=="library" or self.tab=="places" or self.tab=="home" then
+        self:load()
+    end
+    self:refresh()
+end
+
 function Shell:onCloseWidget()
     self.closed = true
     self:stopSearch()
@@ -127,18 +140,25 @@ function Shell:choose(title,choices)
     end)
 end
 
-function Shell:input(title,key,initial,action,submit,alternative)
+function Shell:input(title,key,initial,action,submit,alternative,draftPath)
     local dlg
+    local drafts=draftPath and self.plugin:pref(key,{})
+    local function save(text)
+        if drafts then
+            drafts[draftPath]=text~="" and text or nil
+            self.plugin:save(key,drafts)
+        else self.plugin:save(key,text) end
+    end
     local function store()
-        if dlg then self.plugin:save(key,dlg:getInputText()) end
+        if dlg then save(dlg:getInputText()) end
     end
     local function accept(run)
         local text=trim(dlg:getInputText())
         store()
         UIManager:close(dlg)
-        if run(text)~=false then self.plugin:save(key,"") end
+        if run(text)~=false then save("") end
     end
-    local draft = self.plugin:pref(key,"")
+    local draft = drafts and (drafts[draftPath] or "") or self.plugin:pref(key,"")
     local buttons={{{text="Cancel",id="close",callback=function() store() UIManager:close(dlg) end},
                     {text=action,is_enter_default=true,callback=function() accept(submit) end}}}
     if alternative then
@@ -163,7 +183,7 @@ function Shell:load()
     elseif self.tab=="notes" then
         self.items=self.books:history(5)
     elseif self.tab=="places" then
-        self.items,self.err=self.books:places()
+        self.items,self.err=self.books:shortcuts(self.plugin:pref("pins",{}))
     elseif self.tab=="history" then self.items=self.books:history()
     elseif self.tab=="collection" or self.tab=="collections" or self.tab=="pick" then
         self.items=self.books:collections()
@@ -177,7 +197,7 @@ function Shell:load()
         end
     elseif self.tab=="home" then
         self.current=self.books:resume()
-        if not self.current then self.items=self.books:places() end
+        if not self.current then self.items=self.books:shortcuts(self.plugin:pref("pins",{})) end
         self.recent={}
         for _,item in ipairs(self.books:history(7)) do
             if not self.current or item.path~=self.current.path then
@@ -240,6 +260,7 @@ function Shell:findRoot()
 end
 
 function Shell:folderLabel()
+    if self.books.labels[self.path] then return self.books.labels[self.path] end
     if not self.root or self.root==self.path then return self.rootTitle or self.path end
     return self.rootTitle .. self.path:sub(#self.root+1):gsub("/", "  ›  ")
 end
@@ -391,7 +412,37 @@ function Shell:pin(path)
     end
     if not found then pins[#pins+1]=path end
     self.plugin:save("pins",pins)
+    if self.tab=="places" or self.tab=="home" then
+        self.index=1
+        self:load()
+    end
     self:refresh()
+end
+
+function Shell:editPlace(place)
+    local path=place.path
+    local function setName(name)
+        self.books.labels[path]=name
+        self.plugin:save("place_names",self.books.labels)
+        local drafts=self.plugin:pref("place_drafts",{})
+        drafts[path]=nil
+        self.plugin:save("place_drafts",drafts)
+        self:load()
+        self:refresh()
+    end
+    local choices={
+        {"Name in Folio",function()
+            self:input("Name in Folio","place_drafts",self.books.labels[path] or "","Save",function(value)
+                if value=="" then self:notify("Enter a name.") return false end
+                setName(value)
+            end,nil,path)
+        end},
+        {place.pinned and "Unpin folder" or "Pin folder",function() self:pin(path) end},
+    }
+    if self.books.labels[path] then
+        choices[#choices+1]={"Use original name",function() setName(nil) end}
+    end
+    self:choose(place.title.."\n"..path,choices)
 end
 
 function Shell:setQuery(text)

@@ -237,14 +237,14 @@ end
 
 local function itemRow(s,p,x,y,w,h,item)
     local center=y+h/2
-    if item.folder then
+    if item.extra then
         local bw=p.phone and 75 or 123
-        button(s,x+w-bw-8,center-24,bw,48,"Folder",item.folder,false,nil,"Folder · "..item.key)
+        button(s,x+w-bw-8,center-24,bw,48,item.extra[1],item.extra[2],false,nil,item.extra[1].." · "..item.key)
         w=w-bw-10
     end
     local iw=p.phone and 46 or 68
     local right=item.value and min(w*.36,max(40,#item.value*(p.phone and 9 or 13)+12)) or 0
-    local gutter=item.folder and 5 or item.action and (p.phone and 28 or 42) or 12
+    local gutter=item.extra and 5 or item.action and (p.phone and 28 or 42) or 12
     local fs=p.phone and 16 or 22
     if item.selected then p:rect(x+2,y+2,w-4,h-4,p.tint,14) end
     if item.book and not item.book.is_dir then
@@ -258,18 +258,18 @@ local function itemRow(s,p,x,y,w,h,item)
     else p:text(item.title,left,y,width,h,fs,"bold") end
     if item.value then p:text(item.value,x+w-gutter-right,y,right-4,h,p.phone and 14 or 19,"regular",p.dim,"right") end
     if item.action then
-        if not item.folder then p:icon(item.selected and "check" or "chevron.right",x+w-gutter/2,center,p.phone and 20 or 26) end
+        if not item.extra then p:icon(item.selected and "check" or "chevron.right",x+w-gutter/2,center,p.phone and 20 or 26) end
         s:target(x,y,w,h,item.title,item.action,item.hold,item.key)
     end
 end
 
-local function rows(s,p,y,items,rh)
+local function rows(s,p,y,items,rh,makeRow)
     local x,w=s.x,s.w
     rh=rh or (p.phone and 72 or 88)
     if p.h<500 then rh=58 end
     local anchor
     if s.focusKey then
-        for i,it in ipairs(items) do if (it.key or it.title)==s.focusKey then anchor=i break end end
+        for i,it in ipairs(items) do if (it.key or it.path or it.title)==s.focusKey then anchor=i break end end
     end
     local available=pages(s,p,#items,y,function(space) return floor(space/rh) end,anchor)
     rh=min(available,rh)
@@ -280,6 +280,7 @@ local function rows(s,p,y,items,rh)
     local start=0
     for i=0,count-1 do
         local item=items[s.index+i]
+        if makeRow then item=makeRow(item) end
         if i==start then
             local last=i
             while last<count-1 and not items[s.index+last+1].section do last=last+1 end
@@ -319,7 +320,7 @@ local function results(s,p,y)
     local x,w=s.x,s.w
     local short=p.h<500
     local h=p.phone and 48 or 56
-    local scope=job.scope and (job.scope.title:match("›  ([^›]+)$") or job.scope.title) or "All storage"
+    local scope=job.scope and (job.scope.title:match(".*  ›  (.+)$") or job.scope.title) or "All storage"
     local width=min(w*.48,p.phone and 162 or 306)
     p:rect(x,y,w,h,p.rail,18)
     p:text("“"..job.query.."”",x+12,y,w-width-22,h,p.phone and 16 or 22,"bold")
@@ -356,13 +357,11 @@ local function results(s,p,y)
         end
         return
     end
-    local entries={}
-    for i,b in ipairs(job.matches) do
-        local path=job:location(b.folder)
-        entries[i]={title=b.filename,sub=path,key=b.path,
-            action=function() s:bookAction(b) end,folder=function() s:showFolder(b) end}
-    end
-    rows(s,p,y,entries,p.phone and 76 or 90)
+    rows(s,p,y,job.matches,p.phone and 76 or 90,function(b)
+        local path=job:location(b.folder,p.phone)
+        return {title=b.filename,sub=path,key=b.path,
+            action=function() s:bookAction(b) end,extra={"Folder",function() s:showFolder(b) end}}
+    end)
 end
 
 local function toolbar(s,p,y)
@@ -423,13 +422,13 @@ local function library(s,p,y)
         return
     end
     if s.list or s.bottom-y<160 then
-        local entries={}
-        for i,b in ipairs(items) do
-            entries[i]={title=b.title,sub=b.is_dir and "Folder" or b.author,icon="appbar.filebrowser",book=b,
+        -- Title and author can trigger a sidecar read. Resolve only the
+        -- visible page when browsing a large folder in recent order.
+        rows(s,p,y,items,p.phone and 75 or 94,function(b)
+            return {title=b.title,sub=b.is_dir and "Folder" or b.author,icon="appbar.filebrowser",book=b,
                 selected=s.selected[b.path],key=b.path,action=function() s:bookAction(b) end,
                 hold=not b.is_dir and function() s:bookAction(b,true) end or nil}
-        end
-        rows(s,p,y,entries,p.phone and 75 or 94)
+        end)
         return
     end
     local cols=p.phone and max(2,floor(w/158)) or p.wide and max(4,floor(w/195)) or 3
@@ -464,21 +463,22 @@ local function collections(s,p,y)
 end
 
 places=function(s,p,y)
-    local items,known={},{}
-    local function add(path,title,sub,pin)
-        known[path]=true
-        items[#items+1]={title=title,sub=sub,key=path,icon=pin and "star.full" or "appbar.filebrowser",
-            action=function() s:go("library",path,false,true) end,
-            hold=pin and function() s:pin(path) end or nil}
-    end
+    local items={}
     for _,v in ipairs(s.items or {}) do
+        local removable=v.kind=="usb" or v.kind=="external"
+        local title=v.title
         local sub=v.kind=="internal" and "Books, downloads and folders" or
             v.kind=="books" and "Books on this device" or v.kind=="downloads" and "Files saved on this device" or
-            (v.kind=="usb" or v.kind=="external") and "Removable storage" or v.path
-        add(v.path,v.title,sub,s:isPinned(v.path))
-    end
-    for _,path in ipairs(s.plugin:pref("pins",{})) do
-        if not known[path] then add(path,path:match("[^/]+$") or path,"Pinned  ·  "..path,true) end
+            v.path
+        if removable then
+            if title==v.original then title=title:match("^(.-) · ") or title end
+            sub="Drive  ·  "..(v.path:match("[^/]+$") or v.path)
+        end
+        if v.pinned then sub=v.offline and "Unavailable  ·  Check storage" or "Pinned  ·  "..sub end
+        local function edit() s:editPlace(v) end
+        items[#items+1]={title=title,sub=sub,key=v.path,section=v.section,icon=v.pinned and "star.full" or "appbar.filebrowser",
+            action=function() s:go("library",v.path,false,true) end,
+            extra=(removable or v.pinned or title~=v.original) and {"Edit",edit} or nil,hold=edit}
     end
     if s.tab=="places" then
         items[#items+1]={title="Find a book",sub="Search file names across storage",icon="appbar.search",
@@ -556,7 +556,7 @@ local function menus(s,p,y)
         add("Home folder locked?","appbar.search","Search for the lock setting in KOReader.",native("MenuSearch"))
         add("Refresh storage","appbar.rotation","Check for connected drives",function() s:go("places") end)
     elseif s.tab=="about" then
-        add("Folio 0.1.0","book.opened","Independent plugin  ·  AGPL-3.0-only")
+        add("Folio 0.2.0","book.opened","Independent plugin  ·  AGPL-3.0-only")
         add("KOReader","appbar.tools","Reader, library, icons and fonts")
         add("Project: Title and SimpleUI","home","Covers, Home and navigation")
         add("Bookshelf and Bookends","column.three","Collections and reading progress")

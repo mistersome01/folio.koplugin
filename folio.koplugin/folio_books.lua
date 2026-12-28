@@ -59,8 +59,8 @@ function Record:__index(key)
     return rawget(self, key)
 end
 
-function Books.new(ui)
-    local self = setmetatable({ ui = ui, covers = {}, bytes = 0, times = {} }, Books)
+function Books.new(ui, labels)
+    local self = setmetatable({ ui = ui, covers = {}, bytes = 0, times = {}, labels = labels or {} }, Books)
     for _, item in ipairs(History.hist) do
         if item.file then self.times[item.file] = item.time end
     end
@@ -143,7 +143,7 @@ function Books:places()
         local real = ffiUtil.realpath(path)
         if real and not seen[real] then
             seen[real] = true
-            list[#list+1] = { title = title, path = real, kind = kind }
+            list[#list+1] = { title = self.labels[real] or title, original = title, path = real, kind = kind }
         end
     end
     local internal = Device.home_dir
@@ -184,6 +184,39 @@ function Books:places()
         end
     end
     return list, warning
+end
+
+-- Build the visible list once per navigation, including a way to manage
+-- detached drives. A home-folder lock takes precedence over saved pins.
+function Books:shortcuts(pins)
+    local places,warning=self:places()
+    local byPath,added,rows={},{},{}
+    for _,v in ipairs(places) do byPath[v.path]=v end
+    local locked=G_reader_settings:isTrue("lock_home_folder") and G_reader_settings:readSetting("home_dir")
+    for _,path in ipairs(pins) do
+        if type(path)=="string" and not added[path] then
+            local place=byPath[path]
+            if not place then
+                local ok=self:canBrowse(path)
+                if ok or not locked then
+                    local name=path:match("[^/]+$") or path
+                    place={title=self.labels[path] or name,original=name,path=path,kind="pin",offline=not ok}
+                end
+            end
+            if place then
+                place.pinned=true
+                rows[#rows+1]=place
+                added[path]=true
+            end
+        end
+    end
+    for _,v in ipairs(places) do
+        if not added[v.path] then
+            v.section=#rows>0 and rows[#rows].pinned
+            rows[#rows+1]=v
+        end
+    end
+    return rows,warning
 end
 
 local function visible(name)
@@ -312,10 +345,18 @@ function Books:searchFiles(query, scope)
     }, Search)
 end
 
-function Search:location(folder)
+function Search:location(folder, compact)
     for _, root in ipairs(self.roots) do
         if inside(folder, root.path) then
-            return root.title .. folder:sub(#root.path + 1):gsub("/", "  ›  ")
+            local label=root.title
+            local suffix=folder:sub(#root.path+1)
+            if compact and suffix~="" then
+                if not self.books.labels[root.path] then
+                    label=({internal="Internal",external="External",usb="USB"})[root.kind] or label
+                end
+                suffix="/"..(suffix:match("[^/]+$") or "")
+            end
+            return label .. suffix:gsub("/", "  ›  ")
         end
     end
     return folder
