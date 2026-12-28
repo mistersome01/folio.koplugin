@@ -111,6 +111,12 @@ for i, item in ipairs(titles) do
     if not collections.coll[group] then collections:addCollection(group) end
     collections:addItem(path, group)
 end
+if not scenario then
+    local file="The Waves.pdf"
+    local dir=card.."/Magazines"
+    table.insert(folders[dir],file)
+    files[dir.."/"..file]={"The Waves","Virginia Woolf"}
+end
 device.home_dir = root
 function device:hasExternalSD() return true, card end
 package.loaded["apps/filemanager/filemanagerutil"] = {

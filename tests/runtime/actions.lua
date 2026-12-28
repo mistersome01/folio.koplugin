@@ -43,13 +43,15 @@ return function(plugin, screen, paint)
     paint()
     local initial = #shell.filtered
     assert(initial > 2)
+    assert(shell.focusKey==shell.books:resume().path and shell:focusIndex()>0)
+    local initialIndex=shell.index
     if shell.perPage < initial then
         key("PageDown")
         paint()
-        assert(shell.index > 1)
+        assert(shell.index > initialIndex)
         key("PageUp")
         paint()
-        assert(shell.index == 1)
+        assert(shell.index == initialIndex)
     end
 
     key("F", { Ctrl = true })
@@ -196,6 +198,72 @@ return function(plugin, screen, paint)
     tap("Library")
     paint()
     assert(shell.path==home and shell.filter=="finished")
+
+    -- Execute the real scheduled search callback under a controlled event loop.
+    local schedule,unschedule=manager.scheduleIn,manager.unschedule
+    local queue={}
+    function manager:scheduleIn(_,fn)
+        if fn==shell.searchTick then queue[fn]=true end
+    end
+    function manager:unschedule(fn) queue[fn]=nil end
+    local function finish()
+        for _=1,30 do
+            local run=next(queue)
+            if not run then break end
+            queue[run]=nil
+            run()
+        end
+        assert(not next(queue) and shell.search.done and not shell.searchTick)
+    end
+    shell:go("home")
+    paint()
+    tap("Search")
+    input=manager:getTopmostVisibleWidget()
+    input:addTextToInput("Waves")
+    paint("find")
+    input.buttons[1][2].callback()
+    assert(shell.tab=="results" and shell.searchTick)
+    paint("scanning")
+    local old=shell.searchTick
+    tap("Stop")
+    old()
+    assert(shell.search.reason=="stopped" and not next(queue))
+    paint()
+    tap("Retry")
+    finish()
+    assert(#shell.search.matches==2)
+    paint("results")
+    local removable=card.."/Magazines/The Waves.pdf"
+    reach("Folder · "..removable)
+    paint("found-folder")
+    assert(shell.path==card.."/Magazines" and shell.focusKey==removable)
+    for _,mode in ipairs({1,3,0}) do rotate(mode) assert(shell.focusKey==removable) end
+    key("Back")
+    paint()
+    assert(shell.tab=="results" and #shell.search.matches==2)
+    tap("Where to search")
+    dialog=manager:getTopmostVisibleWidget()
+    dialog.buttons[2][1].callback()
+    finish()
+    assert(#shell.search.matches==1 and shell.search.matches[1].path==path)
+    paint("internal-results")
+    shell:go("library",card)
+    paint()
+    tap("Search")
+    input=manager:getTopmostVisibleWidget()
+    input:addTextToInput("waves")
+    input.buttons[2][1].callback()
+    finish()
+    assert(#shell.search.matches==1 and shell.search.matches[1].path==removable)
+    shell:startSearch("never-a-match")
+    finish()
+    paint("no-results")
+    assert(#shell.search.matches==0)
+    shell:startSearch("epub")
+    local abandoned=shell.search
+    key("Back")
+    assert(abandoned.reason=="stopped" and not next(queue) and not shell.searchTick)
+    manager.scheduleIn,manager.unschedule=schedule,unschedule
 
     shell:go("home")
     paint()

@@ -7,6 +7,7 @@ local InputContainer = require("ui/widget/container/inputcontainer")
 local GestureRange = require("ui/gesturerange")
 local Geom = require("ui/geometry")
 local UIManager = require("ui/uimanager")
+local time = require("ui/time")
 local logger = require("logger")
 -- Standard dialogs must be able to sit above Folio. A modal shell would
 -- put KOReader's search, sort and settings dialogs behind the opaque page.
@@ -62,6 +63,7 @@ end
 function Shell:onShow() self:refresh(true) end
 function Shell:onCloseWidget()
     self.closed = true
+    self:stopSearch()
     if self.dialog then UIManager:close(self.dialog) end
     self.books:release()
     if self.plugin.shell == self then self.plugin.shell = nil end
@@ -125,22 +127,26 @@ function Shell:choose(title,choices)
     end)
 end
 
-function Shell:input(title,key,initial,action,submit)
+function Shell:input(title,key,initial,action,submit,alternative)
     local dlg
     local function store()
         if dlg then self.plugin:save(key,dlg:getInputText()) end
     end
-    local function accept()
+    local function accept(run)
         local text=trim(dlg:getInputText())
         store()
         UIManager:close(dlg)
-        if submit(text)~=false then self.plugin:save(key,"") end
+        if run(text)~=false then self.plugin:save(key,"") end
     end
     local draft = self.plugin:pref(key,"")
+    local buttons={{{text="Cancel",id="close",callback=function() store() UIManager:close(dlg) end},
+                    {text=action,is_enter_default=true,callback=function() accept(submit) end}}}
+    if alternative then
+        buttons[2]={{text=alternative[1],callback=function() accept(alternative[2]) end}}
+    end
     dlg=require("ui/widget/inputdialog"):new{
         title=title,input=draft~="" and draft or initial,edited_callback=store,
-        buttons={{{text="Cancel",id="close",callback=function() store() UIManager:close(dlg) end},
-                  {text=action,is_enter_default=true,callback=accept}}},
+        buttons=buttons,
     }
     self:showDialog(dlg,function()
         store()
@@ -190,13 +196,14 @@ function Shell:filterItems()
 end
 
 function Shell:go(tab,path,initial,push)
+    self:stopSearch()
     if self.filtered and not self.err then
-        self.positions[self.tab..(self.path or "")]={index=self.index,query=self.query,filter=self.filter}
+        self.positions[self.tab..(self.path or "")]={index=self.index,query=self.query,filter=self.filter,anchor=self.focusKey}
     end
     if push then
         self.stack[#self.stack+1]={tab=self.tab,path=self.path,index=self.index,query=self.query,
             filter=self.filter,focusKey=self.focusKey,root=self.root,rootTitle=self.rootTitle,
-            selected=self.selected,selecting=self.selecting,count=self.count}
+            selected=self.selected,selecting=self.selecting,count=self.count,search=self.search}
     else
         self.stack={}
         self.root,self.rootTitle=nil,nil
@@ -206,7 +213,7 @@ function Shell:go(tab,path,initial,push)
         path=self.plugin:pref("folder")
         if not path or path=="" then tab="places" end
     end
-    self.tab,self.path=tab,path
+    self.tab,self.path,self.search=tab,path,nil
     self.query,self.filter,self.index,self.focusKey="","all",1,nil
     local pos=restore and self.positions[tab..(path or "")]
     if pos then self.query,self.filter,self.index=pos.query,pos.filter,pos.index end
@@ -214,6 +221,11 @@ function Shell:go(tab,path,initial,push)
     if tab~="pick" then self:clearSelection() end
     if tab=="library" and not self.root then self:findRoot() end
     self:load()
+    if pos and pos.anchor then self:reveal(pos.anchor)
+    elseif restore and tab=="library" and not pos and self.filtered then
+        local current=self.books:resume()
+        if current then self:reveal(current.path) end
+    end
     if not initial then self:refresh() end
 end
 
@@ -239,17 +251,107 @@ end
 function Shell:back()
     if self.selecting and self.tab~="pick" then self:clearSelection() self:refresh() return end
     if self.query~="" then self:setQuery("") return end
+    self:stopSearch()
     local last=table.remove(self.stack)
     if last then
         self.tab,self.path,self.query,self.filter,self.index=last.tab,last.path,last.query,last.filter,last.index
         self.focusKey,self.root,self.rootTitle=last.focusKey,last.root,last.rootTitle
         self.selected,self.selecting,self.count=last.selected,last.selecting,last.count
+        self.search=last.search
         self:load()
         self:refresh()
     elseif self.tab=="library" then self:up()
     elseif self.tab=="collection" then self:go("collections")
     elseif self.tab=="home" then self.plugin:exitShell()
     else self:go("home") end
+end
+
+-- Anchor on the book itself. Its position may have changed with a new sort,
+-- a rotation, or the addition of files since the previous visit.
+function Shell:reveal(path)
+    for i,item in ipairs(self.filtered or {}) do
+        if item.path==path then
+            self.index,self.focusKey=i,path
+            return
+        end
+    end
+end
+
+function Shell:showFolder(book)
+    self.root,self.rootTitle=nil,nil
+    self:go("library",book.folder,false,true)
+    self:reveal(book.path)
+end
+
+function Shell:stopSearch()
+    if self.searchTick then
+        UIManager:unschedule(self.searchTick)
+        self.searchTick=nil
+    end
+    if self.search and not self.search.done then self.search:stop("stopped") end
+end
+
+function Shell:startSearch(query,scope)
+    local job,err=self.books:searchFiles(query,scope)
+    if not job then self:notify(err) return false end
+    if self.tab~="results" then self:go("results",nil,false,true)
+    else self:stopSearch() end
+    self.search,self.index,self.focusKey=job,1,nil
+    local lastPaint=time.now()
+    local function advance()
+        if self.closed or self.search~=job or job.done then return end
+        local deadline=time.now()+time.ms(12)
+        local ok,msg=pcall(job.step,job,96,function() return time.now()>=deadline end)
+        if not ok then
+            logger.warn("Folio search:",msg)
+            job:stop("failed")
+        end
+        if job.done then
+            self.searchTick=nil
+            self:refresh()
+        else
+            -- Yield between batches. Avoid flashing the e-ink display for
+            -- each hit and never reorder results under the reader's finger.
+            local now=time.now()
+            if now-lastPaint>=time.s(1) and not self.dialog then
+                lastPaint=now
+                self:refresh()
+            end
+            UIManager:scheduleIn(0.015,advance)
+        end
+    end
+    self.searchTick=advance
+    UIManager:scheduleIn(0.015,advance)
+    self:refresh()
+    return true
+end
+
+function Shell:searchScope()
+    local job=self.search
+    local choices={{"All storage",function() self:startSearch(job.query) end}}
+    for _,root in ipairs(job.roots) do
+        choices[#choices+1]={root.title,function() self:startSearch(job.query,root) end}
+    end
+    if job.scope then
+        local nested=true
+        for _,root in ipairs(job.roots) do
+            if root.path==job.scope.path then nested=false break end
+        end
+        if nested then
+            choices[#choices+1]={job.scope.title,function() self:startSearch(job.query,job.scope) end}
+        end
+    end
+    self:choose("Where to search",choices)
+end
+
+function Shell:findBook()
+    local job=self.search
+    self:input("Find by file name","file_search",job and job.query or "","Search",
+        function(q) return self:startSearch(q,job and job.scope) end,
+        {"Search recent titles and authors",function(q)
+            self:go("history",nil,false,true)
+            self:setQuery(q)
+        end})
 end
 
 function Shell:breadcrumbs()
@@ -299,12 +401,8 @@ function Shell:setQuery(text)
 end
 
 function Shell:onFolioSearch()
-    if self.tab=="home" or self.tab=="places" then
-        self:choose("Find a book",{
-            {"Search folders",function() self.plugin:native("ShowFileSearch") end},
-            {"Search recent books",function() self:go("history",nil,false,true) self:onFolioSearch() end},
-            {"Browse storage",function() self:go("places") end},
-        })
+    if self.tab=="home" or self.tab=="places" or self.tab=="results" then
+        self:findBook()
     elseif self.tab=="collections" or self.tab=="pick" then
         self:input("Search collections","collection_search",self.query,"Search",function(q) self:setQuery(q) end)
     elseif self.tab=="settings" or self.tab=="tools" then
@@ -312,7 +410,13 @@ function Shell:onFolioSearch()
     else
         if not self.filtered then self:go("history",nil,false,true) end
         local title=self.tab=="history" and "Search reading history" or self.tab=="collection" and "Search collection" or "Search this folder"
-        self:input(title,"search",self.query,"Search",function(q) self:setQuery(q) end)
+        local alternative
+        if self.tab=="library" then
+            alternative={"Find file names in subfolders",function(q)
+                return self:startSearch(q,{path=self.path,title=self:folderLabel()})
+            end}
+        end
+        self:input(title,"search",self.query,"Search",function(q) self:setQuery(q) end,alternative)
     end
     return true
 end
@@ -342,6 +446,9 @@ function Shell:bookAction(book,hold)
         else self.selected[book.path]=book self.count=self.count+1 end
         self:refresh()
     else
+        if self.tab=="results" and book.folder and self.books:canBrowse(book.folder) then
+            self.plugin:save("folder",book.folder)
+        end
         self.plugin:exitShell()
         local ok,err=self.books:open(book)
         if not ok then

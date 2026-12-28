@@ -6,7 +6,7 @@ local tabs = {
     {"collections","Collections","column.three"}, {"notes","Notes","edit"},
     {"settings","Settings","appbar.settings"},
 }
-local heading = {home="Home",library="Library",places="Places",history="History",collections="Collections",
+local heading = {home="Home",library="Library",places="Places",history="History",collections="Collections",results="Results",
     notes="Notes",tools="Menu",settings="Settings",pick="Add to",about="About Folio",storage="Storage help"}
 local modes = {{"auto","Automatic"},{"color","Color e-ink"},{"mono","Monochrome"},{"light","Light"},{"dark","Dark"}}
 local accents = {{"teal","Teal"},{"ocean","Ocean"},{"clay","Clay"}}
@@ -21,7 +21,7 @@ local function button(s,x,y,w,h,title,fn,primary,icon,key)
     local p=s.p
     local fill=primary and p.accent or p.surface
     p:panel(x+2,y+2,w-4,h-4,fill,(h-4)/2,primary and p.accent or p.rim,false)
-    local fs=min(p.phone and 15 or 20,(w-16)/max(3,#title*.55))
+    local fs=max(p.phone and 14 or 16,min(p.phone and 15 or 20,(w-16)/max(3,#title*.55)))
     if icon and title=="" then
         p:icon(icon,x+w/2,y+h/2,min(30,h*.55))
     else
@@ -35,7 +35,7 @@ end
 
 local function navigation(s,p)
     local tab=s.tab
-    if tab=="history" or tab=="places" or tab=="storage" then tab="library" end
+    if tab=="history" or tab=="places" or tab=="storage" or tab=="results" then tab="library" end
     if tab=="collection" or tab=="pick" then tab="collections" end
     if tab=="about" then tab="settings" end
     local phone,wide=p.phone,p.wide
@@ -99,7 +99,7 @@ local function header(s,p)
     else
         action("appbar.menu","Menu",function() s:go("tools",nil,false,true) end)
     end
-    if s.tab=="home" or s.tab=="collections" or s.tab=="pick" or s.filtered then
+    if s.tab=="home" or s.tab=="collections" or s.tab=="pick" or s.tab=="results" or s.filtered then
         action("appbar.search","Search",function() s:onFolioSearch() end)
     elseif s.tab=="places" then
         action("info","Storage help",function() s:go("storage",nil,false,true) end)
@@ -237,9 +237,14 @@ end
 
 local function itemRow(s,p,x,y,w,h,item)
     local center=y+h/2
+    if item.folder then
+        local bw=p.phone and 75 or 123
+        button(s,x+w-bw-8,center-24,bw,48,"Folder",item.folder,false,nil,"Folder · "..item.key)
+        w=w-bw-10
+    end
     local iw=p.phone and 46 or 68
     local right=item.value and min(w*.36,max(40,#item.value*(p.phone and 9 or 13)+12)) or 0
-    local gutter=item.action and (p.phone and 28 or 42) or 12
+    local gutter=item.folder and 5 or item.action and (p.phone and 28 or 42) or 12
     local fs=p.phone and 16 or 22
     if item.selected then p:rect(x+2,y+2,w-4,h-4,p.tint,14) end
     if item.book and not item.book.is_dir then
@@ -253,7 +258,7 @@ local function itemRow(s,p,x,y,w,h,item)
     else p:text(item.title,left,y,width,h,fs,"bold") end
     if item.value then p:text(item.value,x+w-gutter-right,y,right-4,h,p.phone and 14 or 19,"regular",p.dim,"right") end
     if item.action then
-        p:icon(item.selected and "check" or "chevron.right",x+w-gutter/2,center,p.phone and 20 or 26)
+        if not item.folder then p:icon(item.selected and "check" or "chevron.right",x+w-gutter/2,center,p.phone and 20 or 26) end
         s:target(x,y,w,h,item.title,item.action,item.hold,item.key)
     end
 end
@@ -307,6 +312,57 @@ local function queryBar(s,p,y)
     p:text("“"..s.query.."”",s.x+12,y,w-100,h,p.phone and 16 or 20,"bold")
     button(s,s.x+w-86,y,86,h,"Clear",function() s:setQuery("") end)
     return y+h+5
+end
+
+local function results(s,p,y)
+    local job=s.search
+    local x,w=s.x,s.w
+    local short=p.h<500
+    local h=p.phone and 48 or 56
+    local scope=job.scope and (job.scope.title:match("›  ([^›]+)$") or job.scope.title) or "All storage"
+    local width=min(w*.48,p.phone and 162 or 306)
+    p:rect(x,y,w,h,p.rail,18)
+    p:text("“"..job.query.."”",x+12,y,w-width-22,h,p.phone and 16 or 22,"bold")
+    s:target(x,y,w-width,h,"Edit search",function() s:findBook() end)
+    button(s,x+w-width,y,width,h,scope,function() s:searchScope() end,false,nil,"Where to search")
+    y=y+h+3
+    local n=#job.matches
+    local count=n==1 and "1 book" or n.." books"
+    local status=job.done and count or "Searching  ·  "..count
+    if job.reason=="limit" then status=count.."  ·  Refine your search"
+    elseif job.reason=="stopped" then status="Stopped  ·  "..count
+    elseif job.reason=="failed" then status="Search interrupted"
+    elseif job.done and (job.skipped>0 or job.warning) then status=count.."  ·  Partial results" end
+    local action
+    if not job.done then action="Stop"
+    elseif job.reason~="complete" or job.skipped>0 or job.warning then action="Retry" end
+    local bw=action and (p.phone and 74 or 102) or 0
+    local line=short and (action and 48 or 32) or p.phone and 50 or 62
+    p:text(status,x+5,y,w-bw-12,line,p.phone and 14 or 19,"bold",p.dim)
+    if action then
+        button(s,x+w-bw,y+(line-48)/2,bw,48,action,function()
+            if job.done then s:startSearch(job.query,job.scope)
+            else s:stopSearch() s:refresh() end
+        end)
+    end
+    y=y+line
+    if n==0 then
+        if job.done then
+            local message=job.skipped>0 or job.warning
+            empty(s,p,y,message and "Some folders were unavailable" or "No matches",
+                  message and "Browse storage" or "Try another name",function()
+                      if message then s:go("places",nil,false,true) else s:findBook() end
+                  end)
+        end
+        return
+    end
+    local entries={}
+    for i,b in ipairs(job.matches) do
+        local path=job:location(b.folder)
+        entries[i]={title=b.filename,sub=path,key=b.path,
+            action=function() s:bookAction(b) end,folder=function() s:showFolder(b) end}
+    end
+    rows(s,p,y,entries,p.phone and 76 or 90)
 end
 
 local function toolbar(s,p,y)
@@ -425,8 +481,10 @@ places=function(s,p,y)
         if not known[path] then add(path,path:match("[^/]+$") or path,"Pinned  ·  "..path,true) end
     end
     if s.tab=="places" then
+        items[#items+1]={title="Find a book",sub="Search file names across storage",icon="appbar.search",
+            section=true,action=function() s:findBook() end}
         items[#items+1]={title="Refresh storage",sub=s.err or "Check for a card or USB drive",icon="appbar.rotation",
-            section=true,action=function() s:load() s:refresh(true) end}
+            action=function() s:load() s:refresh(true) end}
     end
     rows(s,p,y,items,p.phone and 78 or 100)
 end
@@ -470,7 +528,7 @@ local function menus(s,p,y)
         if s.ui.document then add("Reading tools","appbar.textsize","Page, text and writing",function() plugin:onFolioReadingTools() end) end
         add("Browse storage","appbar.filebrowser","Internal, removable and pinned",link("places"))
         add("Reading history","book.opened","Recently opened books",link("history"))
-        add("Find a file","appbar.search","Search folders with KOReader",native("ShowFileSearch"))
+        add("Find a book","appbar.search","Search file names across storage",function() s:findBook() end)
         add("Folio settings","appbar.settings","Display, covers and gestures",link("settings"))
         items[#items].section=true
         add("Search KOReader menu","appbar.search","Find an action by name",native("MenuSearch"))
@@ -523,6 +581,7 @@ function Views.paint(s,p)
     end
     if s.tab=="home" then home(s,p,y)
     elseif s.tab=="places" then places(s,p,y)
+    elseif s.tab=="results" then results(s,p,y)
     elseif s.filtered then library(s,p,y)
     elseif s.tab=="collections" or s.tab=="pick" then collections(s,p,y)
     else menus(s,p,y) end
