@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
--- Folio borrows KOReader's library. No private index, directory recursion or
--- background scanner. Only visible thumbnails should ever open documents.
+-- Folio borrows KOReader's library. Wider searches run only on request.
+-- Only visible thumbnails should ever open documents.
 local BookList = require("ui/widget/booklist")
 local Collections = require("readcollection")
 local Device = require("device")
@@ -186,6 +186,11 @@ function Books:places()
     return list, warning
 end
 
+local function visible(name)
+    return name ~= "." and name ~= ".." and name:sub(1, 2) ~= "._"
+        and (FileChooser.show_hidden or name:sub(1, 1) ~= ".")
+end
+
 function Books:folder(path)
     local dir, msg, root = checkDir(path)
     if not dir then return nil, msg end
@@ -193,8 +198,7 @@ function Books:folder(path)
     if not iter then return nil, handle end
     local out = {}
     for name in iter, handle do
-        if name ~= "." and name ~= ".." and name:sub(1, 2) ~= "._"
-                and (FileChooser.show_hidden or name:sub(1, 1) ~= ".") then
+        if visible(name) then
             local file = ffiUtil.joinPath(dir, name)
             -- Resolve links before listing their targets in a locked library.
             local attr = (not root or inside(ffiUtil.realpath(file), root)) and lfs.attributes(file)
@@ -207,6 +211,114 @@ function Books:folder(path)
         end
     end
     return out
+end
+
+-- A search owns at most one directory handle. Each step yields to KOReader
+-- after a small amount of work, even when one folder has thousands of files.
+local Search = {}
+Search.__index = Search
+
+function Search:stop(reason)
+    if self.done then return end
+    if self.handle and self.handle.close then pcall(self.handle.close, self.handle) end
+    self.handle, self.iterator, self.pending = nil, nil, nil
+    self.done, self.reason = true, reason
+end
+
+function Search:nextFolder()
+    local path = table.remove(self.pending)
+    if not path then self:stop("complete") return end
+    if self.folders >= 10000 then self:stop("limit") return end
+    local dir = checkDir(path)
+    -- A drive can disappear or a link can change after it was enqueued.
+    if dir == path then
+        local it, handle = readDir(dir)
+        if it then
+            self.folder, self.iterator, self.handle = dir, it, handle
+            self.folders = self.folders + 1
+            return
+        end
+    end
+    self.skipped = self.skipped + 1
+end
+
+function Search:inspect(name)
+    if not visible(name) then return end
+    local path = ffiUtil.joinPath(self.folder, name)
+    local mode = lfs.attributes(path, "mode")
+    if mode == "directory" and FileChooser:show_dir(name) then
+        -- Don't follow directory symlinks out of scope or around a cycle.
+        if ffiUtil.realpath(path) == path then
+            if #self.pending >= 10000 then self:stop("limit") return end
+            self.pending[#self.pending+1] = path
+        end
+    elseif mode == "file" and util.stringLower(clean(name)):find(self.needle, 1, true)
+            and FileChooser:show_file(name) and ffiUtil.realpath(path) == path
+            and Registry:hasProvider(path) then
+        local book = self.books:record(path)
+        book.filename, book.folder = name, self.folder
+        self.matches[#self.matches+1] = book
+        if #self.matches >= 300 then self:stop("limit") end
+    end
+end
+
+function Search:step(budget, expired)
+    for i=1,budget do
+        if self.done or (i > 1 and expired and expired()) then break end
+        if not self.iterator then
+            self:nextFolder()
+        else
+            local ok, name = pcall(self.iterator, self.handle)
+            if not ok then
+                if self.handle and self.handle.close then pcall(self.handle.close, self.handle) end
+                self.skipped = self.skipped + 1
+            end
+            if not ok or not name then
+                self.iterator, self.handle = nil, nil -- lfs closes at EOF
+            else
+                self:inspect(name)
+            end
+        end
+    end
+    return self.done
+end
+
+function Books:searchFiles(query, scope)
+    query = clean(query)
+    if query == "" then return nil, _("Enter part of a file name.") end
+    local places, warning = self:places()
+    local roots = {}
+    -- Keep nested shortcuts for browsing but search each physical tree once.
+    for _, place in ipairs(places) do
+        local nested = false
+        for _, other in ipairs(places) do
+            if other ~= place and inside(place.path, other.path) then nested = true break end
+        end
+        if not nested then roots[#roots+1] = place end
+    end
+    local pending = {}
+    if scope then
+        local dir, err = checkDir(scope.path)
+        if not dir then return nil, err end
+        pending[1] = dir
+    else
+        for i=#roots,1,-1 do pending[#pending+1] = roots[i].path end
+    end
+    if #pending == 0 then return nil, warning or _("No storage is available.") end
+    return setmetatable({
+        books=self, query=query, needle=util.stringLower(query), scope=scope,
+        roots=roots, pending=pending, matches={}, folders=0, skipped=0,
+        warning=not scope and warning or nil,
+    }, Search)
+end
+
+function Search:location(folder)
+    for _, root in ipairs(self.roots) do
+        if inside(folder, root.path) then
+            return root.title .. folder:sub(#root.path + 1):gsub("/", "  ›  ")
+        end
+    end
+    return folder
 end
 
 function Books:filter(books, query, sort, filter)

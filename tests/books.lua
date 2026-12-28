@@ -180,6 +180,49 @@ assert(books:filter(list, "ada", "title", "finished")[1] == one)
 assert(books:filter(list, "", "recent", "unread")[1] == three)
 assert(books:filter(list, "", "recent", "reading")[1] == two)
 settings.lock_home_folder = false
+-- Storage search must not open books, read all metadata, walk sidecars,
+-- double-count aliases, or let a link escape the requested tree.
+local function search(term, scope)
+    local job = assert(books:searchFiles(term, scope))
+    local steps = 0
+    while not job:step(2) do
+        steps = steps + 1
+        assert(steps < 1000 and handles <= 1)
+    end
+    assert(handles == 0)
+    return job
+end
+local reads = metadata_reads
+local all = search(".EPUB")
+assert(#all.matches == 4 and all.reason == "complete" and all.folders == 5)
+assert(all:location(home) == "Internal storage  ›  Books")
+assert(all:location(sd):match("External storage"))
+assert(search("[3]").matches[1].path == c)
+assert(search("DEEP").matches[1].folder == home.."/Bookshelf")
+assert(#search("other", {path=primary}).matches == 0)
+assert(#search("other", {path=sd}).matches == 1)
+assert(not books:searchFiles(" "))
+assert(metadata_reads == reads)
+settings.lock_home_folder = true
+assert(#search("other").matches == 0 and not books:searchFiles("x", {path=sd}))
+settings.lock_home_folder = false
+local cancelled = assert(books:searchFiles("deep"))
+assert(not cancelled:step(1) and handles == 1)
+cancelled:stop("stopped")
+assert(cancelled:step(8) and cancelled.reason == "stopped" and handles == 0)
+local unplugged = assert(books:searchFiles("other", {path=sd}))
+denied[sd] = true
+assert(unplugged:step(5) and unplugged.skipped == 1 and handles == 0)
+denied[sd] = nil
+local many = {}
+for i=1,320 do
+    many[i] = tostring(i)..".pdf"
+    files[usb.."/"..many[i]] = i
+end
+dirs[usb] = many
+local limited = search(".pdf", {path=usb})
+assert(limited.reason == "limit" and #limited.matches == 300 and handles == 0)
+dirs[usb] = {}
 assert(books:record(other).status == "onhold" and books:record(other).progress == 0)
 assert(not books:open(folder) and not books:open({path=missing}))
 assert(books:open(one) and opened[1] == ui and opened[2] == a)
@@ -284,6 +327,8 @@ if native then
     local live_books = dofile(plugin.."/folio_books.lua").new(ui)
     assert(live_books:canBrowse(plugin))
     assert(live_books:folder(plugin))
+    local live_job = assert(live_books:searchFiles("folio", {path=plugin}))
+    assert(live_job:step(100) and live_job.folders >= 2)
     assert(not live_books:canBrowse(plugin.."/folio_books.lua"))
     assert(loaded.util.stringLower("Émile") == "émile")
 end
