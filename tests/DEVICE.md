@@ -11,10 +11,13 @@ These are manual checks for a device test build. The headless tests use simulate
 - [ ] Name the drive in Folio and pin it. Verify the label survives a restart and that Android still shows the original volume name. Unpin it and restore the original name.
 - [ ] Use two test books with similar names on different drives. Search from Home, narrow by drive, choose Folder and return to results. Stop a long search, retry, rotate in both directions and check touch responsiveness while scanning. Verify that a locked home folder excludes outside paths.
 - [ ] Search for titles and authors. Try missing covers, a long title, non-Latin text and a large folder. Select two test books and add them to a test collection. Undo. Remove an item from the collection and undo again. Verify the book files stay in place.
+- [ ] Open Book details from Home, a list and a grid. Tap the star and check Favorites in KOReader. Undo a second change. Use Book information to edit a test title, then check that details refresh. Open the folder, rotate both ways and go back to the same book.
+- [ ] In the file browser, open details for a test book on a removable drive, switch to Android to safely unmount it and return. Check the unavailable message and Find a book.
 
 ## Reading and rotation
 
 - [ ] Open an EPUB and a PDF. Use the reading tools for font and spacing changes or page fit. Check contents, search, bookmarks, highlights and navigation back to the book.
+- [ ] In reading tools, choose More → Book details. Compare the displayed page with KOReader. Use Return and confirm the page and zoom stay put. Reopen details and choose Notes and highlights. Check that only this book's annotations open.
 - [ ] Enable Center tap, then disable it. Check native page turns, links, selection, dictionary lookup and other gesture plugins.
 - [ ] Rotate portrait → landscape left → landscape right → portrait on Home, in a nested folder, with a search draft, with selected books and with the reader controls visible. Verify geometry, focus, taps, page position and PDF zoom after each rotation.
 - [ ] Lock rotation, suspend the tablet and wake it. Relaunch KOReader. Check saved preferences and reading position.

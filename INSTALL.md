@@ -1,4 +1,4 @@
-# Folio 0.2.0 for KOReader
+# Folio 0.3.0 for KOReader
 
 Folio adds Home, a book browser and quick reading controls to KOReader. This is an early build for device testing. Keep a current backup of your KOReader settings and book sidecars before trying a new plugin.
 
@@ -26,6 +26,14 @@ From Home, tap the magnifier and type part of the file name. You can also use **
 - Tap **Edit → Name in Folio** beside a removable drive or pinned folder. For example, name a drive “Travel card.” Use **Edit → Use original name** to undo the label. The actual storage names never change.
 - Inside Library, the magnifier searches the current folder by file name or known metadata. **Find file names in subfolders** includes the folder's descendants. Use KOReader's full menu for its own advanced file search.
 - Tap **Select** or hold a book. Tap more books, then **Add to**. Choose or create a collection. In a collection, **Remove** changes membership only. **Undo** reverses the last membership change in the open Folio session.
+
+## Book details
+
+- On Home, tap the **ⓘ** beside Resume or hold a recent cover. In Library, tap the **ⓘ** in a list or the caption below a cover. Tap the cover itself to read. Hold a book in Library to select it.
+- While reading, choose **More → Book details** in Folio reading tools. **Return** closes the panel and keeps your place.
+- Tap the **star** to add or remove the book from KOReader Favorites. **Add to collection** opens the collection picker. **Undo** reverses your last change.
+- **Notes and highlights** opens KOReader's annotations for that book. **Open folder** shows where the book is stored and highlights it. Back returns to details.
+- **Book information** opens KOReader's information panel when available. When you are reading a different book, Folio shows saved details and the full file path.
 
 ## Read and take notes
 

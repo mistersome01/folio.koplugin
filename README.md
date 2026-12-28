@@ -2,7 +2,7 @@
 
 Folio is a removable Lua plugin for browsing and reading books on an Android tablet. It opens to the book you last read, makes internal and removable storage easy to find, and keeps common reading tools close to the page.
 
-**0.2.0 · Device test build** &nbsp; [Download the installable ZIP](dist/folio.koplugin.zip) · [Installation and controls](INSTALL.md) · [Credits](design/CREDITS.md)
+**0.3.0 · Device test build** &nbsp; [Download the installable ZIP](dist/folio.koplugin.zip) · [Installation and controls](INSTALL.md) · [Credits](design/CREDITS.md)
 
 | Home | Places | Reading tools |
 | --- | --- | --- |
@@ -16,7 +16,17 @@ These are headless renders from the plugin using sample books. [Landscape](desig
 2. Restart KOReader and open **Tools → Folio home**. Try **Settings → Display → Color e-ink** on a BOOX Note Air6 C.
 3. Open **Library** to browse Places. Star a folder to keep it handy. In a book, use **Tools → Folio reading tools**. Startup and center-tap shortcuts are opt-in.
 
-## Finding a book in 0.2.0
+## Book details in 0.3.0
+
+Tap the **ⓘ** beside Resume on Home, tap a library cover's caption, or choose **More → Book details** in the reading tools. Check progress, open notes and highlights, star a favorite, or add the book to a collection. **Open folder** highlights that copy of the book, even when two drives have the same file name. **Return** takes you straight back to the open page.
+
+| Portrait on color e-ink | Landscape in dark mode |
+| --- | --- |
+| ![Book details with reading progress and favorite star](design/previews/930x1240-color-details.png) | ![Book details with folder and collection shortcuts in landscape](design/previews/1240x930-dark-details.png) |
+
+[Library](design/previews/930x1240-color-library.png) · [Reader menu](design/previews/reader-color-930x1240-more.png) · [Undo a favorite change](design/previews/930x1240-color-details-undo.png) · [Phone](design/previews/390x844-light-details.png)
+
+## Finding a book
 
 Tap the magnifier on Home and type a file name. Folio searches accessible storage and subfolders in small batches. Tap **All storage** to narrow the search to a drive. Each result shows its location. Tap the file to open it or **Folder** to see it in context. Back returns to the results.
 

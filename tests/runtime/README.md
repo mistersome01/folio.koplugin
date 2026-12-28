@@ -12,7 +12,7 @@ export KO_DYLD_PREFIX=''
 FOLIO_NATIVE=1 ./luajit "$FOLIO_PROJECT/tests/books.lua"
 ```
 
-The shell harness takes width, height, display mode, view and optional DPI in that order. Available display modes are `auto`, `color`, `mono`, `light` and `dark`. Auto simulates a color e-ink device. Mono uses an 8-bit framebuffer. Choose `about`, `storage`, `home`, `library`, `places`, `history`, `collections`, `notes`, `settings`, `tools`, `test` for interactions or `all` for all views and interactions.
+The shell harness takes width, height, display mode, view and optional DPI in that order. Available display modes are `auto`, `color`, `mono`, `light` and `dark`. Auto simulates a color e-ink device. Mono uses an 8-bit framebuffer. Choose `about`, `storage`, `home`, `library`, `places`, `history`, `details`, `collections`, `notes`, `settings`, `tools`, `test` for interactions or `all` for all views and interactions.
 
 Output goes into `shots/` under the current runtime, for example `shots/930x1240-color-home.png`. Run with `FOLIO_DEBUG=1` to print every target or `FOLIO_NO_PNG=1` to paint and check in memory. Use `FOLIO_FIXTURE=empty`, `bare` or `long` to exercise an empty library, missing covers or a long title. With these special libraries `all` skips interactions that assume the default data.
 
@@ -42,6 +42,8 @@ FOLIO_PLUGIN_DIR="$work/folio.koplugin" sh tests/run.sh /path/to/runtime
 The suite checks the plugin entry point, the book model in two environments, 55 shell runs, 55 reader runs and 72 additional library fixtures. Set `FOLIO_READER_SHOTS=1` when running tests/reader.lua directly to render previews of the reading controls.
 
 The shell interactions exercise the search task with a controlled callback queue, including a late callback after cancellation, stop and retry, suspend and resume, matching file names on two drives, opening the correct folder and rotating it. They also verify per-drive label drafts, pinning, unpinning and resetting the original name. Model tests cover inaccessible folders, the home lock, symbolic links, result limits and directory handle cleanup. The native model run also walks the extracted plugin folder with real LuaFileSystem.
+
+The Book details tests cover Home, grid and list entry points, reading progress, Favorites, collection changes, Undo, rotation, focus and return to the open book. They check which file or event is sent to the simulated information and annotation services. Use the device checklist for native dialogs and real document checks.
 
 ## What this exercises
 
