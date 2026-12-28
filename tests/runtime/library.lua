@@ -126,7 +126,7 @@ package.loaded["apps/filemanager/filemanagerutil"] = {
 package.loaded["ui/widget/booklist"] = {
     getBookInfo = function(path)
         local p = files[path][3]
-        return { percent_finished = p, been_opened = p ~= nil, status = p == 1 and "complete" }
+        return { pages=p and 264, percent_finished = p, been_opened = p ~= nil, status = p == 1 and "complete" }
     end,
 }
 package.loaded["ui/widget/filechooser"] = {

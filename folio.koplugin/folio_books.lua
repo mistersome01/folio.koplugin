@@ -44,6 +44,7 @@ function Record:__index(key)
     elseif (key == "status" or key == "progress") and not rawget(self, "status") then
         local ok, info = pcall(BookList.getBookInfo, self.path)
         info = ok and type(info) == "table" and info or {}
+        self.pages = tonumber(info.pages)
         local p = tonumber(info.percent_finished)
         local opened = info.been_opened or (info.been_opened == nil and self.last_read ~= nil)
         if self.ui.document and self.ui.document.file == self.path then
@@ -57,6 +58,47 @@ function Record:__index(key)
                    or (opened or (p and p > 0)) and "reading" or "unread"
     end
     return rawget(self, key)
+end
+
+-- Resolve the one selected book using the same caches as the library. Do
+-- not scan each collection's other files or open the document for metadata.
+function Books:details(path)
+    if type(path)~="string" then return nil, _("Book unavailable.") end
+    local attr=lfs.attributes(path)
+    if not attr or attr.mode~="file" then return nil, _("Book unavailable.") end
+    local book=self:record(path,attr.modification)
+    book.folder,book.filename=path:match("^(.*)/([^/]+)$")
+    if book.folder=="" then book.folder="/" end
+    book.filename=book.filename or path
+    book.format=(book.filename:match("%.([^%.]+)$") or ""):upper()
+    if attr.size and util.getFriendlySize then book.size=util.getFriendlySize(attr.size) end
+    local real=ffiUtil.realpath(path) or path
+    local names={}
+    for name,entries in pairs(Collections.coll) do
+        if entries[real] then
+            names[#names+1]=name==Collections.default_collection_name and _("Favorites") or name
+        end
+    end
+    table.sort(names)
+    book.memberships=table.concat(names,"  ·  ")
+    local favorite=Collections.default_collection_name
+    if favorite and Collections.coll[favorite] then
+        book.favoriteName=favorite
+        book.favorite=Collections.coll[favorite][real]~=nil
+    end
+    book.current=self.ui.document and self.ui.document.file==path
+    -- Read the status once before applying the current reader's live values.
+    book.canResume=book.status=="reading" or book.status=="onhold"
+    if book.current and self.ui.getCurrentPage and self.ui.document.getPageCount then
+        local ok,page,pages=pcall(function()
+            return self.ui:getCurrentPage(),self.ui.document:getPageCount()
+        end)
+        if ok and type(page)=="number" and type(pages)=="number" and page>0 and pages>=page then
+            book.page,book.pages=page,pages
+            book.progress=page/pages
+        end
+    end
+    return book
 end
 
 function Books.new(ui, labels)

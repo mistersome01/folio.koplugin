@@ -237,11 +237,21 @@ assert(not books:open(folder) and not books:open({path=missing}))
 assert(books:open(one) and opened[1] == ui and opened[2] == a)
 ui.document, ui.doc_props, ui.view = { file = b }, { title = "Live" }, { footer = {percent_finished=0.7} }
 assert(books:resume().title == "Live" and books:resume().progress == 0.7)
+assert(not books:details(missing) and not books:details(home))
+ui.getCurrentPage=function() return 14 end
+ui.document.getPageCount=function() return 40 end
+local live=books:details(b)
+assert(live.current and live.page==14 and live.pages==40 and live.progress==0.35)
+assert(live.format=="PDF" and live.filename=="Two.pdf" and live.folder==home)
+assert(live.canResume and live.title=="Live")
+assert(not books:details(c).canResume)
 
 -- One write per batch. Undo preserves existing members and manual order.
 assert(not books:createCollection("  ") and not books:createCollection("Favorites"))
 assert(books:createCollection("  Desk ") and not books:createCollection("Desk"))
 coll:addItem(a, "Desk")
+local details=books:details(a)
+assert(details.memberships=="Desk" and details.series=="Hiking" and details.format=="EPUB")
 local desk = coll.coll.Desk
 local original = desk[a]
 local undo = assert(books:changeCollection("Desk", {one, two, two, folder, three}, true))

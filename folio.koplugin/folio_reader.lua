@@ -275,7 +275,13 @@ local function makeRows(plugin, panel, p)
         else
             title = _("More")
             if p.phone then row(bookmark, night) end
-            if canWrite(ui) then row(open("writing", _("Writing with Ink Away"))) end
+            local details=action("details", _("Book details"), function() plugin:openBookDetails() end)
+            if p.h<500 and canWrite(ui) then
+                row(details,open("writing", _("Ink Away")))
+            else
+                row(details)
+                if canWrite(ui) then row(open("writing", _("Writing with Ink Away"))) end
+            end
             local menu = event("ShowMenu", _("KOReader menu"))
             local find = event("MenuSearch", _("Search menus"))
             if short then row(menu, find) else row(menu) row(find) end

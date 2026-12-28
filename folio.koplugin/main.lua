@@ -70,11 +70,11 @@ function Folio:exitShell()
     end
 end
 
-function Folio:openPanel(tab)
+function Folio:openPanel(tab,path)
     if self.closed or self.ui.tearing_down then return true end
-    if self.shell then self.shell:go(tab) return true end
+    if self.shell then self.shell:go(tab,path) return true end
     Reader.close(self)
-    self.shell = Shell:new{ plugin = self, ui = self.ui, initial = { tab = tab } }
+    self.shell = Shell:new{ plugin = self, ui = self.ui, initial = { tab = tab, path = path } }
     UIManager:show(self.shell)
     return true
 end
@@ -83,6 +83,11 @@ function Folio:showHome() return self:openPanel("home") end
 Folio.goHome = Folio.showHome
 Folio.onFolioHome = Folio.showHome
 function Folio:openSettings() return self:openPanel("settings") end
+function Folio:openBookDetails()
+    local doc=self.ui.document
+    if doc and doc.file then return self:openPanel("details",doc.file) end
+    return self:showHome()
+end
 
 function Folio:native(event, ...)
     self:exitShell()

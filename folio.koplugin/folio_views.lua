@@ -7,7 +7,7 @@ local tabs = {
     {"settings","Settings","appbar.settings"},
 }
 local heading = {home="Home",library="Library",places="Places",history="History",collections="Collections",results="Results",
-    notes="Notes",tools="Menu",settings="Settings",pick="Add to",about="About Folio",storage="Storage help"}
+    notes="Notes",tools="Menu",settings="Settings",pick="Add to",about="About Folio",storage="Storage help",details="Book details"}
 local modes = {{"auto","Automatic"},{"color","Color e-ink"},{"mono","Monochrome"},{"light","Light"},{"dark","Dark"}}
 local accents = {{"teal","Teal"},{"ocean","Ocean"},{"clay","Clay"}}
 local sorts = {{"recent","Recent"},{"title","Title"},{"author","Author"}}
@@ -35,6 +35,7 @@ end
 
 local function navigation(s,p)
     local tab=s.tab
+    if tab=="details" then tab=s.stack[#s.stack] and s.stack[#s.stack].tab or "library" end
     if tab=="history" or tab=="places" or tab=="storage" or tab=="results" then tab="library" end
     if tab=="collection" or tab=="pick" then tab="collections" end
     if tab=="about" then tab="settings" end
@@ -108,7 +109,7 @@ local function header(s,p)
         right=right-82
         button(s,right,y,82,side,"Undo",function() s:undoChange() end,true)
     end
-    if s.tab~="home" and s.tab~="tools" and (#s.stack>0 or s.tab=="history" or s.tab=="collection") then
+    if s.tab~="home" and s.tab~="tools" and (#s.stack>0 or s.tab=="history" or s.tab=="collection" or s.tab=="details") then
         button(s,x,y,side,side,"",function() s:back() end,false,"chevron.left","Back")
         x=x+side+6
     end
@@ -136,10 +137,16 @@ local function pages(s,p,total,top,capacity,anchor)
     return y-top-(paginate and 4 or 0)
 end
 
+local function infoButton(s,p,book,x,y)
+    p:icon("info",x+24,y+24,p.phone and 22 or 26)
+    s:target(x,y,48,48,"Details for "..book.title,function() s:showDetails(book) end,nil,"Details · "..book.path)
+end
+
 local function bookTile(s,p,b,x,y,w,h,home)
     local active=s.selected[b.path]
+    local details=not home and not b.is_dir and not s.selecting and h>=96
     local fs=p.phone and 15 or min(21,w*.108)
-    local footer=max(24,fs*1.56)
+    local footer=home and max(24,fs*1.56) or 48
     local gap=min(w*.06,12)
     local iw,ih=w-gap*2,h-footer-2*gap
     if active then p:panel(x+1,y+1,w-2,h-2,p.tint,16,p.accent) end
@@ -154,14 +161,22 @@ local function bookTile(s,p,b,x,y,w,h,home)
         local given,surname=caption:match("^([A-Za-z])[%a. ]+ ([%a'-]+)$")
         if given then caption=given..". "..surname end
     end
-    p:text(caption,x+gap,y+h-footer-gap*.5,iw,footer,fs,"bold",nil,"center")
+    if details then
+        p:text(caption,x+gap,y+h-footer,w-gap-34,footer,fs,"bold")
+        p:icon("info",x+w-18,y+h-24,p.phone and 19 or 23)
+    else
+        p:text(caption,x+gap,y+h-footer-(home and gap*.5 or 0),iw,footer,fs,"bold",nil,"center")
+    end
     if s.selecting and not b.is_dir then
         local d=min(36,w*.23)
         p:panel(x+w-gap-d,y+gap,d,d,active and p.accent or p.surface,d/2,p.accent)
         if active then p:icon("check",x+w-gap-d/2,y+gap+d/2,d*.76,not p.dark) end
     end
-    s:target(x,y,w,h,b.title,function() s:bookAction(b) end,
-        not home and function() s:bookAction(b,true) end or nil,b.path)
+    local function hold() if home then s:showDetails(b) else s:bookAction(b,true) end end
+    s:target(x,y,w,details and h-footer or h,b.title,function() s:bookAction(b) end,hold,b.path)
+    if details then
+        s:target(x,y+h-footer,w,footer,"Details for "..b.title,function() s:showDetails(b) end,hold,"Details · "..b.path)
+    end
 end
 
 local places
@@ -201,9 +216,10 @@ local function home(s,p,y)
             p:rect(tx,py-5,pw*progress,10,p.fg,5)
             p:text(floor(progress*100+.5).."%",tx+pw+8,py-15,tw-pw-8,30,compact and 14 or 18,"bold")
         end
-        local bw=min(tw,compact and 152 or 192)
+        local bw=min(tw-50,compact and 152 or 192)
         local function resume() s:bookAction(b) end
         button(s,tx-2,by,bw,bh,"Resume",resume,true,"book.opened")
+        infoButton(s,p,b,tx+bw+2,by+(bh-48)/2)
         s:target(x+pad,y+pad,cw,h-2*pad,b.title,resume,nil,b.path)
     else
         p:title("Find your first book",tx,y+h*.12,tw,h*.34,min(compact and 25 or 36,h*.15))
@@ -237,6 +253,10 @@ end
 
 local function itemRow(s,p,x,y,w,h,item)
     local center=y+h/2
+    if item.info then
+        infoButton(s,p,item.book,x+w-52,center-24)
+        w=w-52
+    end
     if item.extra then
         local bw=p.phone and 75 or 123
         button(s,x+w-bw-8,center-24,bw,48,item.extra[1],item.extra[2],false,nil,item.extra[1].." · "..item.key)
@@ -244,7 +264,7 @@ local function itemRow(s,p,x,y,w,h,item)
     end
     local iw=p.phone and 46 or 68
     local right=item.value and min(w*.36,max(40,#item.value*(p.phone and 9 or 13)+12)) or 0
-    local gutter=item.extra and 5 or item.action and (p.phone and 28 or 42) or 12
+    local gutter=(item.extra or item.info) and 5 or item.action and (p.phone and 28 or 42) or 12
     local fs=p.phone and 16 or 22
     if item.selected then p:rect(x+2,y+2,w-4,h-4,p.tint,14) end
     if item.book and not item.book.is_dir then
@@ -258,7 +278,7 @@ local function itemRow(s,p,x,y,w,h,item)
     else p:text(item.title,left,y,width,h,fs,"bold") end
     if item.value then p:text(item.value,x+w-gutter-right,y,right-4,h,p.phone and 14 or 19,"regular",p.dim,"right") end
     if item.action then
-        if not item.extra then p:icon(item.selected and "check" or "chevron.right",x+w-gutter/2,center,p.phone and 20 or 26) end
+        if not item.extra and not item.info then p:icon(item.selected and "check" or "chevron.right",x+w-gutter/2,center,p.phone and 20 or 26) end
         s:target(x,y,w,h,item.title,item.action,item.hold,item.key)
     end
 end
@@ -266,7 +286,7 @@ end
 local function rows(s,p,y,items,rh,makeRow)
     local x,w=s.x,s.w
     rh=rh or (p.phone and 72 or 88)
-    if p.h<500 then rh=58 end
+    if p.h<500 then rh=min(rh,58) end
     local anchor
     if s.focusKey then
         for i,it in ipairs(items) do if (it.key or it.path or it.title)==s.focusKey then anchor=i break end end
@@ -303,6 +323,84 @@ local function empty(s,p,y,title,action,fn)
         local width=min(s.w,235)
         button(s,s.x+(s.w-width)/2,base+56,width,50,action,fn,true)
     end
+end
+
+local function details(s,p,y)
+    local b=s.detail
+    if not b then
+        empty(s,p,y,"Book unavailable","Find a book",function() s:findBook() end)
+        return
+    end
+    local room=s.bottom-y
+    local x,w=s.x,s.w
+    local beside=room<345 and w>=460
+    local pane=beside and math.floor(w*.51) or w
+    local compact=p.phone or pane<560 or room<500
+    local gap=compact and 12 or 22
+    local h=beside and room or min(room-115,compact and 245 or 390,max(170,room*.4))
+    local pad=compact and 12 or 24
+    local cw=min(pane*.31,(h-pad*2)*.70)
+    local tx=x+cw+2*pad
+    local tw=pane-cw-3*pad
+    local size=min(compact and 23 or 38,tw*.125,h*.105)
+    p:panel(x,y,pane,h,p.surface,compact and 21 or 28,p.rim,true)
+    p:cover(s.books,b,x+pad,y+pad,cw,h-2*pad)
+
+    local meta=b.format
+    if b.pages and b.pages>0 then
+        meta=meta.."  ·  "..(b.page and (b.page.." / "..b.pages) or (b.pages.." pages"))
+    end
+    if b.size and not compact then meta=meta.."  ·  "..b.size end
+    local bh=compact and 48 or 60
+    local by=y+h-pad-bh
+    local space=by-y-pad
+    local line=compact and 20 or 32
+    local top=y+pad
+    if space>=line*5.3 then
+        p:text(meta,tx,top,tw,line,compact and 13 or 17,"bold",p.dim)
+        top=top+line+3
+    end
+    local author=b.author
+    if b.series~="" then author=(author~="" and author.."  ·  " or "")..b.series end
+    local progress=b.progress
+    local ty=by-line-8
+    local authorHeight=author~="" and line or 0
+    local titleHeight=min(ty-top-authorHeight,size*2.55)
+    local titleTop=top+(ty-top-authorHeight-titleHeight)/2
+    p:title(b.title,tx,titleTop,tw,titleHeight,min(size,titleHeight*.40))
+    p:text(author,tx,titleTop+titleHeight,tw,authorHeight,compact and 14 or 21,"regular",p.dim)
+    if progress and b.status~="finished" then
+        local pw=min(tw-(compact and 46 or 65),232)
+        p:rect(tx,ty+line/2-4,pw,8,p.line,4)
+        p:rect(tx,ty+line/2-4,pw*progress,8,p.ink and p.fg or p.accent,4)
+        p:text(floor(progress*100+.5).."%",tx+pw+7,ty,tw-pw-7,line,compact and 13 or 18,"bold")
+    else
+        local status=({finished="Finished",unread="Unread",reading="Reading",onhold="On hold"})[b.status]
+        p:text(status,tx,ty,tw,line,compact and 13 or 18,"bold",p.dim)
+    end
+    local bw=min(tw-(b.favoriteName and bh+5 or 0),compact and 154 or 215)
+    button(s,tx-2,by,bw,bh,b.current and "Return" or b.canResume and "Resume" or "Read",
+        function() s:bookAction(b) end,true,"book.opened")
+    if b.favoriteName then
+        button(s,tx+bw+3,by,bh,bh,"",function() s:toggleFavorite(b) end,false,
+            b.favorite and "star.full" or "star.empty",b.favorite and "Remove from Favorites" or "Add to Favorites")
+    end
+
+    local actions={
+        {title="Notes and highlights",icon="edit",action=function() s:annotations(b) end},
+        {title="Add to collection",sub=b.memberships,icon="column.three",action=function() s:addSingleBook(b) end},
+        {title="Open folder",sub=b.location,icon="appbar.filebrowser",action=function() s:showFolder(b) end},
+        {title="Book information",sub=b.filename,icon="info",action=function() s:fileInformation(b) end},
+    }
+    if beside then
+        s.x,s.w=x+pane+gap,w-pane-gap
+    else
+        y=y+h+gap
+    end
+    local rh=max(48,min(compact and 74 or 100,floor((s.bottom-y)/#actions)))
+    if rh<60 then for _,item in ipairs(actions) do item.sub=nil end end
+    rows(s,p,y,actions,rh)
+    s.x,s.w=x,w
 end
 
 local function queryBar(s,p,y)
@@ -426,6 +524,7 @@ local function library(s,p,y)
         -- visible page when browsing a large folder in recent order.
         rows(s,p,y,items,p.phone and 75 or 94,function(b)
             return {title=b.title,sub=b.is_dir and "Folder" or b.author,icon="appbar.filebrowser",book=b,
+                info=not s.selecting and not b.is_dir,
                 selected=s.selected[b.path],key=b.path,action=function() s:bookAction(b) end,
                 hold=not b.is_dir and function() s:bookAction(b,true) end or nil}
         end)
@@ -556,7 +655,7 @@ local function menus(s,p,y)
         add("Home folder locked?","appbar.search","Search for the lock setting in KOReader.",native("MenuSearch"))
         add("Refresh storage","appbar.rotation","Check for connected drives",function() s:go("places") end)
     elseif s.tab=="about" then
-        add("Folio 0.2.0","book.opened","Independent plugin  ·  AGPL-3.0-only")
+        add("Folio 0.3.0","book.opened","Independent plugin  ·  AGPL-3.0-only")
         add("KOReader","appbar.tools","Reader, library, icons and fonts")
         add("Project: Title and SimpleUI","home","Covers, Home and navigation")
         add("Bookshelf and Bookends","column.three","Collections and reading progress")
@@ -580,6 +679,7 @@ function Views.paint(s,p)
         button(s,s.x+s.w-103,s.bottom+2,100,50,"Undo",function() s:undoChange() end)
     end
     if s.tab=="home" then home(s,p,y)
+    elseif s.tab=="details" then details(s,p,y)
     elseif s.tab=="places" then places(s,p,y)
     elseif s.tab=="results" then results(s,p,y)
     elseif s.filtered then library(s,p,y)

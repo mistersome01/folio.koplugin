@@ -27,6 +27,7 @@ local plugin = {
     ui = ui, pref = function(_, key, default) return key == "display" and mode or default end,
     goHome = function(self) self.home = true end,
     openSettings = function(self) self.settings = true end,
+    openBookDetails = function(self) self.details = true end,
 }
 require("fontlist").getFontArgFunc = function()
     local fonts = { "Noto Sans", "Noto Serif", "Noto Mono" }
@@ -192,6 +193,11 @@ Reader.show(plugin)
 tap("more")
 tap("settings")
 assert(plugin.settings)
+closed()
+Reader.show(plugin)
+tap("more")
+tap("details")
+assert(plugin.details)
 closed()
 for _, id in ipairs{ "ShowToc", "ShowBookmark", "ShowFulltextSearchInput", "ShowGotoDialog" } do
     Reader.show(plugin)

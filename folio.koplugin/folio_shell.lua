@@ -68,9 +68,16 @@ end
 function Shell:onResume()
     -- Android can remount storage while KOReader is in the background.
     if self.closed then return end
-    if self.tab=="library" or self.tab=="places" or self.tab=="home" then
+    if self.tab=="library" or self.tab=="places" or self.tab=="home" or self.tab=="details" then
         self:load()
     end
+    self:refresh()
+end
+
+function Shell:onBookMetadataChanged()
+    if self.closed then return end
+    self.books:release()
+    self:load()
     self:refresh()
 end
 
@@ -176,10 +183,24 @@ function Shell:input(title,key,initial,action,submit,alternative,draftPath)
 end
 
 function Shell:load()
-    self.items, self.err = nil,nil
+    self.items, self.err, self.detail = nil,nil,nil
     if self.tab=="library" then
         self.items,self.err=self.books:folder(self.path)
         if self.items then self.plugin:save("folder",self.path) end
+    elseif self.tab=="details" then
+        self.detail,self.err=self.books:details(self.path)
+        if self.detail and self.detail.folder then
+            local dir=self.detail.folder
+            self.detail.location=self.books.labels[dir] or dir
+            if not self.books.labels[dir] then
+                for _,place in ipairs(self.books:places()) do
+                    if dir==place.path or dir:sub(1,#place.path+1)==place.path.."/" then
+                        self.detail.location=place.title..dir:sub(#place.path+1):gsub("/","  ›  ")
+                        break
+                    end
+                end
+            end
+        end
     elseif self.tab=="notes" then
         self.items=self.books:history(5)
     elseif self.tab=="places" then
@@ -283,7 +304,7 @@ function Shell:back()
         self:refresh()
     elseif self.tab=="library" then self:up()
     elseif self.tab=="collection" then self:go("collections")
-    elseif self.tab=="home" then self.plugin:exitShell()
+    elseif self.tab=="home" or self.tab=="details" then self.plugin:exitShell()
     else self:go("home") end
 end
 
@@ -302,6 +323,44 @@ function Shell:showFolder(book)
     self.root,self.rootTitle=nil,nil
     self:go("library",book.folder,false,true)
     self:reveal(book.path)
+end
+
+function Shell:showDetails(book)
+    if self.filtered then self.focusKey=book.path end
+    self:go("details",book.path,false,true)
+end
+
+function Shell:addSingleBook(book)
+    -- Keep the original selection state in the navigation stack so that
+    -- Back from the picker returns to the same details page.
+    self:go("pick",nil,false,true)
+    self.selected,self.count,self.selecting={[book.path]=book},1,true
+end
+
+function Shell:toggleFavorite(book)
+    local undo,err=self.books:changeCollection(book.favoriteName,{book},not book.favorite)
+    if not undo then self:notify(err) return end
+    self.undo=undo
+    self.undoLabel=book.favorite and "Favorite removed" or "Favorite added"
+    self:load()
+    self:refresh()
+end
+
+function Shell:fileInformation(book)
+    local info=self.ui.bookinfo
+    if info and info.show and (not self.ui.document or book.current) then
+        local ok=pcall(info.show,info,book.path)
+        if ok then return end
+    end
+    -- Reader's native information dialog also queries the open page. For
+    -- a different book, display just its own data, including long paths.
+    local lines={}
+    for _,field in ipairs({"title","author","series","format","size","path"}) do
+        if book[field] and book[field]~="" then lines[#lines+1]=book[field] end
+    end
+    UIManager:show(require("ui/widget/textviewer"):new{
+        title="Book information",text=table.concat(lines,"\n\n"),
+    })
 end
 
 function Shell:stopSearch()
@@ -497,14 +556,16 @@ function Shell:bookAction(book,hold)
         else self.selected[book.path]=book self.count=self.count+1 end
         self:refresh()
     else
-        if self.tab=="results" and book.folder and self.books:canBrowse(book.folder) then
+        if book.current then self.plugin:exitShell() return end
+        if (self.tab=="results" or self.tab=="details") and book.folder and self.books:canBrowse(book.folder) then
             self.plugin:save("folder",book.folder)
         end
         self.plugin:exitShell()
         local ok,err=self.books:open(book)
         if not ok then
             self.plugin:showHome()
-            self:choose(err or "Book unavailable",{{"Find book",function() self.plugin.shell:go("places") end}})
+            local home=self.plugin.shell
+            if home then home:choose(err or "Book unavailable",{{"Find book",function() home:findBook() end}}) end
         end
     end
 end
@@ -530,6 +591,9 @@ function Shell:changeCollection(name,add)
 end
 
 function Shell:annotations(book)
+    if self.ui.document and self.ui.document.file==book.path then
+        return self.plugin:native("ShowBookmark")
+    end
     local ok, browser=pcall(require,"ui/widget/bookmarkbrowser")
     if not ok then self:notify("Update KOReader to browse annotations.") return end
     self.plugin:exitShell()

@@ -27,6 +27,16 @@ return function(plugin, screen, paint)
         paint()
         assert(shell.dimen.w == screen:getWidth() and shell.dimen.h == screen:getHeight())
     end
+    local function reach(name)
+        for _=1,10 do
+            for _,t in ipairs(shell.targets) do
+                if t.key==name or t.label==name then return tap(name) end
+            end
+            tap("Next")
+            paint()
+        end
+        error("Unreachable "..name)
+    end
 
     shell:go("home")
     paint()
@@ -38,6 +48,44 @@ return function(plugin, screen, paint)
     assert(shell:focusIndex() == 1)
     key("Tab", { Shift = true })
     assert(shell:focusIndex() == #shell.targets)
+    local current=shell.current.path
+    tap("Details · "..current)
+    paint()
+    assert(shell.tab=="details" and shell.detail.path==current and shell.detail.favorite)
+    local info=plugin.ui.bookinfo
+    local previous,shown=info.show
+    info.show=function(_,path) shown=path end
+    reach("Book information")
+    info.show=previous
+    assert(shown==current)
+    local original=shell.detail
+    shell:handleEvent(Event:new("BookMetadataChanged"))
+    assert(shell.detail~=original and shell.detail.path==current)
+    paint()
+    tap("Remove from Favorites")
+    paint("details-undo")
+    assert(not shell.detail.favorite)
+    tap("Undo")
+    paint()
+    assert(shell.detail.favorite)
+    for _,mode in ipairs({1,3,0}) do rotate(mode) assert(shell.detail.path==current) end
+    reach("Add to collection")
+    paint()
+    tap("Classics")
+    paint()
+    assert(shell.tab=="details" and not shell.selecting and shell.detail.memberships:find("Classics"))
+    tap("Undo")
+    paint()
+    assert(not shell.detail.memberships:find("Classics"))
+    reach("Open folder")
+    paint()
+    assert(shell.tab=="library" and shell.focusKey==current and shell:focusIndex()>0)
+    key("Back")
+    paint()
+    assert(shell.tab=="details" and shell.detail.path==current)
+    key("Back")
+    paint()
+    assert(shell.tab=="home")
     tap("Library")
     assert(shell.tab == "library")
     paint()
@@ -72,6 +120,12 @@ return function(plugin, screen, paint)
     assert(shell.query == "Woolf" and #shell.filtered == 1)
     assert(plugin:pref("search") == "")
     local path = shell.filtered[1].path
+    tap("Details · "..path)
+    paint("grid-details")
+    assert(shell.detail.path==path)
+    key("Back")
+    paint()
+    assert(shell.query=="Woolf" and #shell.filtered==1)
     tap(path, "hold")
     paint("selection")
     assert(shell.count == 1 and shell.selected[path])
@@ -122,16 +176,6 @@ return function(plugin, screen, paint)
     assert(shell.err)
 
     -- Exercise actual UI routes through Places, the file browser, menu and dialogs.
-    local function reach(name)
-        for _=1,10 do
-            for _,t in ipairs(shell.targets) do
-                if t.key==name or t.label==name then return tap(name) end
-            end
-            tap("Next")
-            paint()
-        end
-        error("Unreachable "..name)
-    end
     local card="/storage/49B2-FA37"
     tap("Places")
     paint()
@@ -205,6 +249,12 @@ return function(plugin, screen, paint)
     tap("List view")
     paint("list")
     assert(shell.list)
+    tap("Details · "..shell.filtered[1].path)
+    paint("list-details")
+    assert(shell.detail.status=="finished")
+    key("Back")
+    paint()
+    assert(shell.filter=="finished" and shell.list)
     tap("Settings")
     paint()
     tap("Display")
@@ -267,6 +317,11 @@ return function(plugin, screen, paint)
     reach("Folder · "..removable)
     paint("found-folder")
     assert(shell.path==card.."/Magazines" and shell.focusKey==removable)
+    tap("Details · "..removable)
+    paint("pdf-details")
+    assert(shell.detail.format=="PDF" and shell.detail.status=="unread")
+    key("Back")
+    paint()
     for _,mode in ipairs({1,3,0}) do rotate(mode) assert(shell.focusKey==removable) end
     key("Back")
     paint()
@@ -307,4 +362,32 @@ return function(plugin, screen, paint)
     assert(plugin.shell.tab == "settings")
     plugin.shell:onFolioSearch()
     assert(not plugin.shell and plugin.ui.event.handler == "onMenuSearch")
+
+    -- Verify which book is handed to the native browser, and that opening
+    -- details from a live document never reopens the book on Return.
+    local widget="ui/widget/bookmarkbrowser"
+    local previousBrowser,selected=package.loaded[widget]
+    package.loaded[widget]={new=function(_,opts)
+        assert(opts.ui==plugin.ui)
+        return {show=function(_,paths) selected=paths end}
+    end}
+    plugin:showHome()
+    local panel=plugin.shell
+    panel:showDetails(panel.current)
+    panel:annotations(panel.detail)
+    package.loaded[widget]=previousBrowser
+    assert(not plugin.shell and selected[current] and not next(selected,current))
+    plugin.ui.opened=nil
+    plugin.ui.document={file=current,getPageCount=function() return 220 end}
+    plugin.ui.getCurrentPage=function() return 85 end
+    plugin:openBookDetails()
+    panel=plugin.shell
+    assert(panel.detail.current and panel.detail.page==85 and panel.detail.pages==220)
+    panel:bookAction(panel.detail)
+    assert(not plugin.shell and not plugin.ui.opened)
+    plugin:openBookDetails()
+    panel=plugin.shell
+    panel:annotations(panel.detail)
+    assert(not plugin.shell and plugin.ui.event.handler=="onShowBookmark")
+    plugin.ui.document,plugin.ui.getCurrentPage=nil,nil
 end

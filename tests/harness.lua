@@ -77,12 +77,15 @@ local function paint(name)
     end
 end
 
-local tabs = { "home", "library", "places", "history", "collections", "notes", "settings", "tools", "about", "storage" }
+local tabs = { "home", "library", "places", "history", "collections", "notes", "settings", "tools", "about", "storage", "details" }
 local matched = tab == "test"
 for _, name in ipairs(tabs) do
     if tab == "all" or tab == name then
         matched = true
-        shell:go(name)
+        if name=="details" then
+            local b=shell.books:resume()
+            shell:go(name,b and b.path or "/storage/removed-card/book.epub")
+        else shell:go(name) end
         paint(name)
     end
 end

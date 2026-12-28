@@ -99,8 +99,9 @@ function Paint:rect(x,y,w,h,col,r)
     local a,b = self:px(x),self:px(y)
     local width,height = self:px(x+w)-a,self:px(y+h)-b
     if width < 1 or height < 1 then return end
-    if self.bb.paintRoundedRectRGB32 and not self.mono then
-        self.bb:paintRoundedRectRGB32(a,b,width,height,col,self:px(r or 0))
+    if self.bb.paintRoundedRectRGB32 then
+        local ink=self.mono and col:getColor8():getColorRGB32() or col
+        self.bb:paintRoundedRectRGB32(a,b,width,height,ink,self:px(r or 0))
     else
         self.bb:paintRoundedRect(a,b,width,height,col:getColor8(),self:px(r or 0))
     end
