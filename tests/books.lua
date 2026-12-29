@@ -262,6 +262,11 @@ do
     assert(books:filter(hiking.books,"","series")[1].path==other)
     assert(#catalog:groupsFor("genres")==3 and #catalog.byId["genres\nnature"].books==2)
     assert(catalog:groupsFor("authors")==writers and metadata_reads==before)
+    local cached=assert(books:scan("walker",nil,"all",catalog))
+    while not cached:step(4) do end
+    assert(#cached.matches==1 and cached.matches[1].path==a and metadata_reads==before)
+    assert(cached.matches[1].hint=="Ada, A. Walker" and not catalog.byPath[a].hint)
+    assert(#books:filter(catalog.matches,"OUTDOOR","recent","all")==1)
     assert(#scan("a. walker").matches==1 and #scan("hiking").matches==2)
     assert(#scan("Nature").matches==2 and #scan("HIKING","all",{path=sd}).matches==1)
     assert(#scan("River Walk").matches==2 and #scan("River Walk","files").matches==0)
@@ -301,6 +306,15 @@ do
     assert(not large:step(32) and #large.matches==32 and handles==1)
     large:stop("stopped")
     assert(handles==0 and large:step(500) and #large.matches==32)
+    local flat=books:folder(usb)
+    assert(not books:prepareView(flat,"","recent","all"))
+    local prepare=assert(books:prepareView(flat,"","title","unread"))
+    local startMeta,startProgress=metadata_reads,progress_reads
+    assert(not prepare:step(20) and metadata_reads==startMeta+20 and progress_reads==startProgress+20)
+    while not prepare:step(25) do end
+    assert(not books:prepareView(flat,"","title","unread"))
+    assert(#books:filter(flat,"","title","unread")==320)
+    assert(metadata_reads==startMeta+320 and progress_reads==startProgress+320)
     assert(#scan("","catalog",{path=usb}).matches==320)
     dirs[usb]={}
 end

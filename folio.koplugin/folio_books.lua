@@ -276,7 +276,7 @@ function Search:stop(reason)
     if self.done then return end
     if self.handle and self.handle.close then pcall(self.handle.close, self.handle) end
     self.handle, self.iterator, self.pending = nil, nil, nil
-    self.entries, self.annotated = nil, nil
+    self.entries, self.annotated, self.cached, self.titles = nil, nil, nil, nil
     self.done, self.reason = true, reason
 end
 
@@ -340,7 +340,7 @@ function Search:inspect(name)
     if attr.mode ~= "file" or not FileChooser:show_file(name) then return end
     if self.mode == "files" and not util.stringLower(clean(name)):find(self.needle, 1, true) then return end
     if self.mode ~= "files" and Registry.isImageFile and Registry:isImageFile(path) then return end
-    if ffiUtil.realpath(path) ~= path or not Registry:hasProvider(path) then return end
+    if not Registry:hasProvider(path) or ffiUtil.realpath(path) ~= path then return end
     local book = self.books:record(path, attr.modification)
     book.filename, book.folder = name, self.folder
     if self.mode == "files" then return self:add(book, "file") end
@@ -351,10 +351,16 @@ function Search:inspect(name)
         local prior = self.titles[key]
         if prior then prior.duplicate, book.duplicate = true, true end
         self.titles[key] = book
+        self.byPath[path] = book
         return self:add(book)
     end
     if self.mode ~= "notes" then
-        local kind, hint = Index.match(book, self)
+        local cached = self.cached and self.cached[path]
+        local source = cached and cached.modified == book.modified and cached or book
+        local kind, hint = Index.match(source, self)
+        if source ~= book and kind then
+            book.title, book.author = source.title, source.author
+        end
         if kind then return self:add(book, kind, hint) end
     end
     local entries, failed = Index.annotations(book)
@@ -369,7 +375,15 @@ end
 function Search:step(budget, expired)
     for i=1,budget do
         if self.done or (i > 1 and expired and expired()) then break end
-        if self.entries then
+        if self.mode == "prepare" then
+            local book = self.source[#self.matches+1]
+            if not book then self:stop("complete") break end
+            if not book.is_dir then
+                if self.metadata then local _title = book.title end
+                if self.progress then local _status = book.status end
+            end
+            self.matches[#self.matches+1] = book
+        elseif self.entries then
             self:nextAnnotation()
         elseif not self.iterator then
             self:nextFolder()
@@ -387,6 +401,22 @@ function Search:step(budget, expired)
         end
     end
     return self.done
+end
+
+-- Sorts and filters can trigger sidecar reads for every unvisited book.
+-- Prime only the requested fields in batches, then sort the cached values.
+function Books:prepareView(items, query, sort, filter)
+    local metadata = query ~= "" or sort ~= "recent"
+    local progress = filter ~= "all"
+    if #items <= 96 or not (metadata or progress) then return end
+    for _, b in ipairs(items) do
+        if not b.is_dir and ((metadata and not rawget(b, "title")) or (progress and not rawget(b, "status"))) then
+            return setmetatable({
+                mode="prepare", metadata=metadata, progress=progress,
+                matches={}, source=items, skipped=0,
+            }, Search)
+        end
+    end
 end
 
 function Books:beginFolder(path)
@@ -411,7 +441,7 @@ function Books:searchFiles(query, scope)
     return self:scan(query, scope, "files")
 end
 
-function Books:scan(query, scope, mode)
+function Books:scan(query, scope, mode, catalog)
     mode = mode or "all"
     query = clean(query)
     if mode ~= "catalog" and query == "" then return nil, _("Enter a search term.") end
@@ -437,7 +467,8 @@ function Books:scan(query, scope, mode)
     return setmetatable({
         books=self, mode=mode, query=query, needle=util.stringLower(query), scope=scope,
         collections=mode=="all" and Index.collections(util.stringLower(query)) or nil,
-        limit=mode=="catalog" and 20000 or 300, groups={}, byId={}, titles={},
+        limit=mode=="catalog" and 20000 or 300, groups={}, byId={}, titles={}, byPath={},
+        cached=catalog and catalog.done and catalog.byPath or nil,
         roots=roots, pending=pending, matches={}, folders=0, skipped=0,
         warning=not scope and warning or nil,
     }, Search)
@@ -446,7 +477,7 @@ end
 function Search:location(folder, compact)
     for _, root in ipairs(self.roots) do
         if inside(folder, root.path) then
-            local label=root.title
+            local label=self.books.labels[root.path] or root.original or root.title
             local suffix=folder:sub(#root.path+1)
             if compact and suffix~="" then
                 if not self.books.labels[root.path] then
@@ -467,7 +498,8 @@ function Books:filter(books, query, sort, filter)
         local keep = not filter or filter == "all" or b.status == filter
         if keep and needle ~= "" then
             local filename = b.path:match("[^/]+$") or b.path
-            local text = table.concat({ b.title, b.author or "", b.series or "", filename }, " ")
+            local genres = b.genres and table.concat(b.genres, " ") or ""
+            local text = table.concat({ b.title, b.author or "", b.series or "", genres, filename }, " ")
             keep = util.stringLower(text):find(needle, 1, true)
         end
         if keep then

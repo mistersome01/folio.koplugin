@@ -77,7 +77,7 @@ local function paint(name)
     end
 end
 
-local tabs = { "home", "library", "places", "history", "collections", "notes", "settings", "tools", "about", "storage", "details" }
+local tabs = { "home", "library", "places", "history", "collections", "notes", "settings", "tools", "about", "storage", "details", "catalog" }
 local matched = tab == "test"
 for _, name in ipairs(tabs) do
     if tab == "all" or tab == name then
@@ -86,6 +86,9 @@ for _, name in ipairs(tabs) do
             local b=shell.books:resume()
             shell:go(name,b and b.path or "/storage/removed-card/book.epub")
         else shell:go(name) end
+        if name=="catalog" then
+            while shell.searchTick do shell.searchTick() end
+        end
         paint(name)
     end
 end

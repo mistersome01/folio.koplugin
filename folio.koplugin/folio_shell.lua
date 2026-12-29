@@ -68,15 +68,20 @@ end
 function Shell:onResume()
     -- Android can remount storage while KOReader is in the background.
     if self.closed then return end
-    if self.tab=="library" or self.tab=="places" or self.tab=="home" or self.tab=="details" then
+    self:stopSearch()
+    self.catalog=nil
+    if self.tab=="library" or self.tab=="places" or self.tab=="home" or self.tab=="details"
+        or self.tab=="catalog" or self.tab=="shelf" then
         self:load()
-    end
+    elseif self.preparing then self:filterItems() end
     self:refresh()
 end
 
 function Shell:onBookMetadataChanged()
     if self.closed then return end
+    self:stopSearch()
     self.books:release()
+    self.catalog=nil
     self:load()
     self:refresh()
 end
@@ -183,10 +188,35 @@ function Shell:input(title,key,initial,action,submit,alternative,draftPath)
 end
 
 function Shell:load()
-    self.items, self.err, self.detail = nil,nil,nil
+    if self.runningJob and self.runningJob~=self.search then self:stopSearch() end
+    self.preparing=nil
+    self.items, self.err, self.detail, self.group, self.folderJob = nil,nil,nil,nil,nil
     if self.tab=="library" then
-        self.items,self.err=self.books:folder(self.path)
-        if self.items then self.plugin:save("folder",self.path) end
+        local job,err=self.books:beginFolder(self.path)
+        self.folderJob,self.err=job,err
+        if job then
+            self.items=job.matches
+            self.plugin:save("folder",self.path)
+            -- Keep a small folder instant. Larger ones continue after the
+            -- initial frame and can be stopped or left at any point.
+            self:scheduleScan(job,true)
+        end
+    elseif self.tab=="catalog" or self.tab=="shelf" then
+        if self.tab=="shelf" then
+            self.group=self.catalog and self.catalog.byId[self.path]
+            if not self.group then
+                -- An unmount or metadata edit invalidated this group.
+                self.tab,self.path,self.index,self.focusKey="catalog",nil,1,nil
+                self:clearSelection()
+            end
+        end
+        if not self.catalog then
+            self.catalog,self.err=self.books:scan("",nil,"catalog")
+            if self.catalog then self:scheduleScan(self.catalog) end
+        end
+        if self.catalog then
+            self.items=self.group and self.group.books or self.catalog.matches
+        end
     elseif self.tab=="details" then
         self.detail,self.err=self.books:details(self.path)
         if self.detail and self.detail.folder then
@@ -229,11 +259,53 @@ function Shell:load()
     self:filterItems()
 end
 
+function Shell:currentSort()
+    if self.group and self.group.kind=="series" then return self.seriesSort or "series" end
+    return self.sort
+end
+
 function Shell:filterItems()
-    self.filtered=nil
-    if self.tab=="library" or self.tab=="history" or self.tab=="collection" then
-        self.filtered=self.books:filter(self.items or {},self.query,self.sort,self.filter)
+    if self.preparing then
+        self:stopSearch()
+        self.preparing=nil
     end
+    self.filtered,self.groups=nil,nil
+    if self.tab=="catalog" and self.path and self.catalog and self.catalog.done then
+        self.groups={}
+        local needle=require("util").stringLower(self.query)
+        for _,g in ipairs(self.catalog:groupsFor(self.path)) do
+            if g.label:find(needle,1,true) then self.groups[#self.groups+1]=g end
+        end
+    elseif self.tab=="library" or self.tab=="history" or self.tab=="collection"
+        or self.tab=="catalog" or self.tab=="shelf" then
+        local items,order=self.items or {},self:currentSort()
+        if not self.runningJob then
+            self.preparing=self.books:prepareView(items,self.query,order,self.filter)
+        end
+        if self.preparing then
+            self.filtered={}
+            self:scheduleScan(self.preparing)
+        elseif self.runningJob and #items>96 then
+            self.filtered={}
+        else
+            self.filtered=self.books:filter(items,self.query,order,self.filter)
+        end
+    end
+end
+
+function Shell:catalogKind(kind)
+    self.path,self.index,self.focusKey=kind,1,nil
+    self.query,self.filter="","all"
+    self:clearSelection()
+    self:filterItems()
+    self:refresh()
+end
+
+function Shell:refreshCatalog()
+    self:stopSearch()
+    self.catalog,self.index,self.focusKey=nil,1,nil
+    self:load()
+    self:refresh()
 end
 
 function Shell:go(tab,path,initial,push)
@@ -311,6 +383,7 @@ end
 -- Anchor on the book itself. Its position may have changed with a new sort,
 -- a rotation, or the addition of files since the previous visit.
 function Shell:reveal(path)
+    if self.preparing or (self.folderJob and not self.folderJob.done) then self.focusKey=path end
     for i,item in ipairs(self.filtered or {}) do
         if item.path==path then
             self.index,self.focusKey=i,path
@@ -363,35 +436,47 @@ function Shell:fileInformation(book)
     })
 end
 
-function Shell:stopSearch()
-    if self.searchTick then
-        UIManager:unschedule(self.searchTick)
-        self.searchTick=nil
+-- There is one foreground job per panel. Never let a late callback paint
+-- a new screen, or leave an open directory on a drive after navigation.
+function Shell:finishScan(job)
+    if job==self.preparing then
+        self.filtered=self.books:filter(job.matches,self.query,self:currentSort(),self.filter)
+        if job.reason=="complete" then self.preparing=nil end
+    elseif job==self.catalog or job==self.folderJob then
+        self:filterItems()
     end
-    if self.search and not self.search.done then self.search:stop("stopped") end
 end
 
-function Shell:startSearch(query,scope)
-    local job,err=self.books:searchFiles(query,scope)
-    if not job then self:notify(err) return false end
-    if self.tab~="results" then self:go("results",nil,false,true)
-    else self:stopSearch() end
-    self.search,self.index,self.focusKey=job,1,nil
+function Shell:stopSearch(keep)
+    if self.searchTick then UIManager:unschedule(self.searchTick) end
+    local job=self.runningJob
+    self.searchTick,self.runningJob=nil,nil
+    if job and not job.done then
+        job:stop("stopped")
+        if keep then self:finishScan(job) end
+    end
+end
+
+function Shell:scheduleScan(job,immediate)
     local lastPaint=time.now()
-    local function advance()
-        if self.closed or self.search~=job or job.done then return end
+    self.runningJob=job
+    local function advance(first)
+        if self.closed or self.runningJob~=job or job.done then return end
         local deadline=time.now()+time.ms(12)
         local ok,msg=pcall(job.step,job,96,function() return time.now()>=deadline end)
         if not ok then
-            logger.warn("Folio search:",msg)
+            logger.warn("Folio scan:",msg)
             job:stop("failed")
         end
         if job.done then
-            self.searchTick=nil
-            self:refresh()
+            self.searchTick,self.runningJob=nil,nil
+            if not first then
+                self:finishScan(job)
+                self:refresh()
+            end
         else
-            -- Yield between batches. Avoid flashing the e-ink display for
-            -- each hit and never reorder results under the reader's finger.
+            -- The folder list stays still until completion. Catalog and
+            -- search matches appear in scan order during the scan.
             local now=time.now()
             if now-lastPaint>=time.s(1) and not self.dialog then
                 lastPaint=now
@@ -401,16 +486,25 @@ function Shell:startSearch(query,scope)
         end
     end
     self.searchTick=advance
-    UIManager:scheduleIn(0.015,advance)
+    if immediate then advance(true) else UIManager:scheduleIn(0.015,advance) end
+end
+
+function Shell:startSearch(query,scope,mode)
+    local job,err=self.books:scan(query,scope,mode,self.catalog)
+    if not job then self:notify(err) return false end
+    if self.tab~="results" then self:go("results",nil,false,true)
+    else self:stopSearch() end
+    self.search,self.index,self.focusKey=job,1,nil
+    self:scheduleScan(job)
     self:refresh()
     return true
 end
 
 function Shell:searchScope()
     local job=self.search
-    local choices={{"All storage",function() self:startSearch(job.query) end}}
+    local choices={{"All storage",function() self:startSearch(job.query,nil,job.mode) end}}
     for _,root in ipairs(job.roots) do
-        choices[#choices+1]={root.title,function() self:startSearch(job.query,root) end}
+        choices[#choices+1]={root.title,function() self:startSearch(job.query,root,job.mode) end}
     end
     if job.scope then
         local nested=true
@@ -418,20 +512,26 @@ function Shell:searchScope()
             if root.path==job.scope.path then nested=false break end
         end
         if nested then
-            choices[#choices+1]={job.scope.title,function() self:startSearch(job.query,job.scope) end}
+            choices[#choices+1]={job.scope.title,function() self:startSearch(job.query,job.scope,job.mode) end}
         end
     end
     self:choose("Where to search",choices)
 end
 
-function Shell:findBook()
+function Shell:findBook(mode)
     local job=self.search
-    self:input("Find by file name","file_search",job and job.query or "","Search",
-        function(q) return self:startSearch(q,job and job.scope) end,
-        {"Search recent titles and authors",function(q)
-            self:go("history",nil,false,true)
-            self:setQuery(q)
-        end})
+    mode=mode or (job and job.mode) or "all"
+    local scope=job and job.scope
+    local title=mode=="notes" and "Search notes and highlights"
+        or mode=="files" and "Find by file name" or "Search books and notes"
+    local alternative
+    if mode=="all" then
+        alternative={"File names only",function(q) return self:startSearch(q,scope,"files") end}
+    else
+        alternative={"Search books and notes",function(q) return self:startSearch(q,scope,"all") end}
+    end
+    self:input(title,mode=="notes" and "note_search" or "file_search",job and job.query or "","Search",
+        function(q) return self:startSearch(q,scope,mode) end,alternative)
 end
 
 function Shell:breadcrumbs()
@@ -513,6 +613,12 @@ end
 function Shell:onFolioSearch()
     if self.tab=="home" or self.tab=="places" or self.tab=="results" then
         self:findBook()
+    elseif self.tab=="notes" then
+        self:findBook("notes")
+    elseif self.tab=="catalog" or self.tab=="shelf" then
+        local title=self.groups and ("Search "..self.path) or "Filter books"
+        self:input(title,"catalog_filter",self.query,"Search",function(q) self:setQuery(q) end,
+            {"Search all books and notes",function(q) return self:startSearch(q) end})
     elseif self.tab=="collections" or self.tab=="pick" then
         self:input("Search collections","collection_search",self.query,"Search",function(q) self:setQuery(q) end)
     elseif self.tab=="settings" or self.tab=="tools" then
@@ -523,7 +629,7 @@ function Shell:onFolioSearch()
         local alternative
         if self.tab=="library" then
             alternative={"Find file names in subfolders",function(q)
-                return self:startSearch(q,{path=self.path,title=self:folderLabel()})
+                return self:startSearch(q,{path=self.path,title=self:folderLabel()},"files")
             end}
         end
         self:input(title,"search",self.query,"Search",function(q) self:setQuery(q) end,alternative)
@@ -535,10 +641,14 @@ function Shell:options(title,key,values)
     local choices={}
     for _,v in ipairs(values) do
         local current=(key=="display" and self.plugin:pref("display","auto")
-            or key=="accent" and self.plugin:pref("accent","teal") or self[key])==v[1]
+            or key=="accent" and self.plugin:pref("accent","teal") or key=="sort" and self:currentSort() or self[key])==v[1]
         choices[#choices+1]={(current and "✓  " or "")..v[2],function()
-            self[key]=v[1]
-            if key~="filter" then self.plugin:save(key,v[1]) end
+            if key=="sort" and self.group and self.group.kind=="series" then
+                self.seriesSort=v[1]
+            else
+                self[key]=v[1]
+                if key~="filter" then self.plugin:save(key,v[1]) end
+            end
             if key=="sort" or key=="filter" then self.index=1 self:filterItems() end
             self:refresh(key=="display" or key=="accent")
         end}
@@ -557,7 +667,7 @@ function Shell:bookAction(book,hold)
         self:refresh()
     else
         if book.current then self.plugin:exitShell() return end
-        if (self.tab=="results" or self.tab=="details") and book.folder and self.books:canBrowse(book.folder) then
+        if (self.tab=="results" or self.tab=="details" or self.tab=="shelf" or self.tab=="catalog") and book.folder and self.books:canBrowse(book.folder) then
             self.plugin:save("folder",book.folder)
         end
         self.plugin:exitShell()
@@ -590,14 +700,15 @@ function Shell:changeCollection(name,add)
     self:clearSelection()
 end
 
-function Shell:annotations(book)
-    if self.ui.document and self.ui.document.file==book.path then
+function Shell:annotations(book,query)
+    if not query and self.ui.document and self.ui.document.file==book.path then
         return self.plugin:native("ShowBookmark")
     end
     local ok, browser=pcall(require,"ui/widget/bookmarkbrowser")
     if not ok then self:notify("Update KOReader to browse annotations.") return end
     self.plugin:exitShell()
-    local shown=pcall(function() browser:new{ui=self.ui}:show({[book.path]=true}) end)
+    local filter=query and {search_string=query, search_case_sensitive=false}
+    local shown=pcall(function() browser:new{ui=self.ui}:show({[book.path]=true},filter) end)
     if not shown then self:notify("Couldn’t open this book’s annotations.") end
 end
 

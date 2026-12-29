@@ -123,7 +123,15 @@ package.loaded["apps/filemanager/filemanagerutil"] = {
     getHomeFolder = function() return home end,
     openFile = function(ui, path) ui.opened = assert(files[path]) end,
 }
+local savedNotes = {
+    [home.."/The Waves.epub"] = {{text="The tide turns", drawer="lighten"}},
+    [home.."/Walden.epub"] = {{note="Compare this passage to the tide"}},
+}
 package.loaded["ui/widget/booklist"] = {
+    hasBookBeenOpened = function(path) return savedNotes[path] ~= nil end,
+    getDocSettings = function(path)
+        return {readSetting=function(_,key) if key=="annotations" then return savedNotes[path] end end}
+    end,
     getBookInfo = function(path)
         local p = files[path][3]
         return { pages=p and 264, percent_finished = p, been_opened = p ~= nil, status = p == 1 and "complete" }
@@ -160,8 +168,23 @@ package.loaded["ffi/util"] = setmetatable({
 require("folio_books")
 package.loaded["libs/libkoreader-lfs"], package.loaded["ffi/util"] = lfs, ffiutil
 return {
+    largeFolder = function()
+        local path=home.."/Many"
+        folders[path]={}
+        for i=1,350 do
+            local name=("Volume %03d.epub"):format(i)
+            folders[path][i]=name
+            files[path.."/"..name]={"Volume "..i,"Test Author"}
+        end
+        return path
+    end,
     coverbrowser = {},
     bookinfo = { getDocProps = function(_, path)
-        return { title = files[path][1], authors = files[path][2] }
+        local book=files[path]
+        local volume=book==titles[1] and 2 or book==titles[9] and 1
+        local tags=book[2]=="Virginia Woolf" and "Classics; Modernism" or
+            volume and "Nature; Coast" or book==titles[4] and "Nature; Essays" or "Classics"
+        return { title=book[1], authors=book[2], keywords=tags,
+            series=volume and "North Sea", series_index=volume }
     end },
 }

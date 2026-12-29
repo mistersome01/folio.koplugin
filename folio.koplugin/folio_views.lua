@@ -6,11 +6,13 @@ local tabs = {
     {"collections","Collections","column.three"}, {"notes","Notes","edit"},
     {"settings","Settings","appbar.settings"},
 }
-local heading = {home="Home",library="Library",places="Places",history="History",collections="Collections",results="Results",
+local heading = {catalog="All books",home="Home",library="Library",places="Places",history="History",collections="Collections",results="Results",
     notes="Notes",tools="Menu",settings="Settings",pick="Add to",about="About Folio",storage="Storage help",details="Book details"}
 local modes = {{"auto","Automatic"},{"color","Color e-ink"},{"mono","Monochrome"},{"light","Light"},{"dark","Dark"}}
 local accents = {{"teal","Teal"},{"ocean","Ocean"},{"clay","Clay"}}
 local sorts = {{"recent","Recent"},{"title","Title"},{"author","Author"}}
+local seriesSorts = {{"series","Volume"},sorts[1],sorts[2],sorts[3]}
+local categories = {{"books","Books"},{"authors","Authors"},{"series","Series"},{"genres","Genres"}}
 local filters = {{"all","All books"},{"reading","Reading"},{"unread","Unread"},{"finished","Finished"},{"onhold","On hold"}}
 local function label(values,key)
     for _,v in ipairs(values) do if v[1]==key then return v[2] end end
@@ -36,7 +38,7 @@ end
 local function navigation(s,p)
     local tab=s.tab
     if tab=="details" then tab=s.stack[#s.stack] and s.stack[#s.stack].tab or "library" end
-    if tab=="history" or tab=="places" or tab=="storage" or tab=="results" then tab="library" end
+    if tab=="history" or tab=="places" or tab=="storage" or tab=="results" or tab=="catalog" or tab=="shelf" then tab="library" end
     if tab=="collection" or tab=="pick" then tab="collections" end
     if tab=="about" then tab="settings" end
     local phone,wide=p.phone,p.wide
@@ -100,7 +102,7 @@ local function header(s,p)
     else
         action("appbar.menu","Menu",function() s:go("tools",nil,false,true) end)
     end
-    if s.tab=="home" or s.tab=="collections" or s.tab=="pick" or s.tab=="results" or s.filtered then
+    if s.tab=="home" or s.tab=="collections" or s.tab=="pick" or s.tab=="results" or s.filtered or s.groups or s.tab=="notes" then
         action("appbar.search","Search",function() s:onFolioSearch() end)
     elseif s.tab=="places" then
         action("info","Storage help",function() s:go("storage",nil,false,true) end)
@@ -113,7 +115,8 @@ local function header(s,p)
         button(s,x,y,side,side,"",function() s:back() end,false,"chevron.left","Back")
         x=x+side+6
     end
-    local title=heading[s.tab] or s.collectionTitle or "Folio"
+    local title=heading[s.tab] or (s.group and s.group.title) or s.collectionTitle or "Folio"
+    if s.tab=="results" and s.search and s.search.mode=="notes" then title="Notes" end
     p:text(title,x+4,0,right-x-5,h,p.phone and 29 or min(50,h*.54),"serif")
     return h+(p.h<380 and 0 or 3)
 end
@@ -142,6 +145,12 @@ local function infoButton(s,p,book,x,y)
     s:target(x,y,48,48,"Details for "..book.title,function() s:showDetails(book) end,nil,"Details · "..book.path)
 end
 
+local function copyLabel(s,b,compact)
+    if not b.duplicate or not s.catalog then return end
+    local format=(b.filename:match("%.([^%.]+)$") or ""):upper()
+    return format.."  ·  "..s.catalog:location(b.folder,compact)
+end
+
 local function bookTile(s,p,b,x,y,w,h,home)
     local active=s.selected[b.path]
     local details=not home and not b.is_dir and not s.selecting and h>=96
@@ -162,7 +171,9 @@ local function bookTile(s,p,b,x,y,w,h,home)
         if given then caption=given..". "..surname end
     end
     if details then
-        p:text(caption,x+gap,y+h-footer,w-gap-34,footer,fs,"bold")
+        local source=copyLabel(s,b,true)
+        p:text(caption,x+gap,y+h-footer,w-gap-34,source and 26 or footer,fs,"bold")
+        if source then p:text(source,x+gap,y+h-22,w-gap-34,22,p.phone and 12 or 15,"regular",p.dim) end
         p:icon("info",x+w-18,y+h-24,p.phone and 19 or 23)
     else
         p:text(caption,x+gap,y+h-footer-(home and gap*.5 or 0),iw,footer,fs,"bold",nil,"center")
@@ -223,7 +234,7 @@ local function home(s,p,y)
         s:target(x+pad,y+pad,cw,h-2*pad,b.title,resume,nil,b.path)
     else
         p:title("Find your first book",tx,y+h*.12,tw,h*.34,min(compact and 25 or 36,h*.15))
-        button(s,tx-2,y+h*.56,min(tw,230),min(60,max(48,h*.25)),"Choose a folder",function() s:go("places") end,true)
+        button(s,tx-2,y+h*.56,min(tw,230),min(60,max(48,h*.25)),"All books",function() s:go("catalog",nil,false,true) end,true)
     end
     y=y+h+6
     if s.bottom-y<145 then return end
@@ -440,7 +451,7 @@ local function results(s,p,y)
     p:text(status,x+5,y,w-bw-12,line,p.phone and 14 or 19,"bold",p.dim)
     if action then
         button(s,x+w-bw,y+(line-48)/2,bw,48,action,function()
-            if job.done then s:startSearch(job.query,job.scope)
+            if job.done then s:startSearch(job.query,job.scope,job.mode)
             else s:stopSearch() s:refresh() end
         end)
     end
@@ -457,8 +468,13 @@ local function results(s,p,y)
     end
     rows(s,p,y,job.matches,p.phone and 76 or 90,function(b)
         local path=job:location(b.folder,p.phone)
-        return {title=b.filename,sub=path,key=b.path,
-            action=function() s:bookAction(b) end,extra={"Folder",function() s:showFolder(b) end}}
+        local note=b.match=="note"
+        local title=b.match=="file" and b.filename or b.title
+        if b.hint then title=title.."  ·  "..b.hint end
+        return {title=title,sub=path,key=b.path,icon=note and "edit" or "book.opened",
+            action=function() s:bookAction(b) end,hold=function() s:showDetails(b) end,
+            extra=note and {"Notes",function() s:annotations(b,job.query) end}
+                or {"Folder",function() s:showFolder(b) end}}
     end)
 end
 
@@ -478,7 +494,8 @@ local function toolbar(s,p,y)
     else
         local n=p.phone and 0 or max(0,w-610)
         local part=(w-n-h-4)/3
-        button(s,x,y,part,h,label(sorts,s.sort),function() s:options("Sort by","sort",sorts) end)
+        local order=s.group and s.group.kind=="series" and seriesSorts or sorts
+        button(s,x,y,part,h,label(order,s:currentSort()),function() s:options("Sort by","sort",order) end)
         button(s,x+part,y,part,h,s.filter=="all" and "Filter" or label(filters,s.filter),function() s:options("Filter","filter",filters) end,s.filter~="all")
         button(s,x+w-h-part-4,y,part,h,"Select",function() s.selecting=true s:refresh() end)
         button(s,x+w-h,y,h,h,"",function()
@@ -486,6 +503,58 @@ local function toolbar(s,p,y)
         end,false,s.list and "column.three" or "appbar.menu",s.list and "Grid view" or "List view")
     end
     return y+h+6
+end
+
+local function bookCount(n)
+    return n==1 and "1 book" or n.." books"
+end
+
+-- Keep the number of refreshes independent of the number of files. A single
+-- small status line doubles as Stop, Retry or Refresh without a spinner.
+local function scanLine(s,p,y,job)
+    local x,w=s.x,s.w
+    local count=job.mode=="folder" and (#job.matches.." items") or bookCount(#job.matches)
+    local status=count
+    if not job.done and job.mode=="prepare" then status="Organizing  ·  "..#job.matches.." / "..#job.source
+    elseif not job.done then status="Scanning  ·  "..count
+    elseif job.reason=="failed" then status="Scan interrupted"
+    elseif job.reason=="limit" then status="Limit reached  ·  "..count
+    elseif job.reason=="stopped" then status="Stopped  ·  "..count
+    elseif job.warning or job.skipped>0 then status="Partial results  ·  "..count
+    elseif job.mode=="catalog" and #job.roots>1 then status=count.."  ·  "..#job.roots.." locations" end
+    local bw=p.phone and 87 or 122
+    local action=not job.done and "Stop" or job.reason=="complete" and "Refresh" or "Retry"
+    p:text(status,x+6,y,w-bw-12,48,p.phone and 14 or 19,"bold",p.dim)
+    button(s,x+w-bw,y,bw,48,action,function()
+        if not job.done then s:stopSearch(true) s:refresh()
+        elseif job.mode=="prepare" then s:filterItems() s:refresh()
+        elseif job.mode=="catalog" then s:refreshCatalog()
+        else s:load() s:refresh() end
+    end)
+    return y+52
+end
+
+local function catalogBar(s,p,y)
+    local x,w=s.x,s.w
+    local h=p.phone and 48 or 58
+    if s.selecting then return y end
+    if not s.catalog.done then return scanLine(s,p,y,s.catalog) end
+    if s.query~="" and s.bottom-y<240 then return y end
+    local part=w/#categories
+    p:panel(x,y,w,h,p.rail,h/2,p.rim)
+    for i,category in ipairs(categories) do
+        local key,title=category[1],category[2]
+        local left=x+(i-1)*part
+        local current=(s.path or "books")==key
+        if current then p:panel(left+3,y+3,part-6,h-6,p.surface,h/2-3,p.accent) end
+        p:text(title,left+2,y,part-4,h,p.phone and 14 or 20,current and "bold" or "regular",p.fg,"center")
+        s:target(left,y,part,h,title,function()
+            if not current then s:catalogKind(key~="books" and key or nil) end
+        end)
+    end
+    y=y+h+5
+    if s.query=="" then y=scanLine(s,p,y,s.catalog) end
+    return y
 end
 
 local function library(s,p,y)
@@ -497,24 +566,60 @@ local function library(s,p,y)
         button(s,x+w-h,y,h,h,"",function() s:pin(s.path) end,false,pinned and "star.full" or "star.empty",pinned and "Unpin folder" or "Pin folder")
         local bw=p.phone and 74 or 108
         button(s,x+h+2,y,bw,h,"Places",function() s:go("places") end)
-        local pathWidth=w-2*h-bw-20
+        local all=w>=525 and 125 or 0
+        if all>0 then button(s,x+w-h-all,y,all,h,"All books",function() s:go("catalog",nil,false,true) end) end
+        local pathWidth=w-2*h-bw-20-all
         local text=s:folderLabel()
         if #text*10>pathWidth and s.path~=s.root then text="…  ›  "..(s.path:match("[^/]+$") or s.path) end
         p:text(text,x+h+bw+12,y,pathWidth,h,p.phone and 14 or 19,"bold")
-        s:target(x+h+bw+4,y,w-h*2-bw-4,h,"Folder path",function()
+        s:target(x+h+bw+4,y,w-h*2-bw-4-all,h,"Folder path",function()
             s:breadcrumbs()
         end)
         y=y+h+6
     end
     if s.err then empty(s,p,y,s.err,"Show places",function() s:go("places") end) return end
-    y=queryBar(s,p,y)
-    if s.bottom-y>h+56 then y=toolbar(s,p,y) end
+    if s.preparing then
+        y=scanLine(s,p,y,s.preparing)
+        if not s.preparing.done then return end
+    elseif s.tab=="catalog" then
+        y=catalogBar(s,p,y)
+        if not s.catalog.done then
+            if #s.items>0 then
+                rows(s,p,y,s.items,p.phone and 70 or 86,function(b)
+                    return {title=b.title,sub=s.catalog:location(b.folder,p.phone),key=b.path,
+                        action=function() s:bookAction(b) end}
+                end)
+            end
+            return
+        end
+    elseif s.folderJob and not s.selecting and (s.query=="" or s.runningJob) then
+        local job=s.folderJob
+        if job.reason~="complete" or job.skipped>0 then y=scanLine(s,p,y,job) end
+    end
+    if not s.runningJob then y=queryBar(s,p,y) end
+    if s.groups then
+        if #s.groups==0 then
+            local missing=s.path=="genres" and "No saved genres or keywords" or "No saved "..s.path
+            empty(s,p,y,s.query=="" and missing or "No matches")
+        else
+            rows(s,p,y,s.groups,p.phone and 76 or 98,function(group)
+                return {title=group.title,sub=bookCount(#group.books),book=group.books[1],key=group.key,
+                    action=function()
+                        s.focusKey=group.key
+                        s:go("shelf",group.key,false,true)
+                    end}
+            end)
+        end
+        return
+    end
+    if s.bottom-y>=h+98 and not s.runningJob then y=toolbar(s,p,y) end
     local items=s.filtered
     if #items==0 then
+        if s.runningJob then return end
         if s.query~="" or s.filter~="all" then
             empty(s,p,y,"No matches","Clear filters",function() s.filter="all" s:setQuery("") end)
         else
-            local title=s.tab=="history" and "No recently opened books" or s.tab=="collection" and "Select books in Library to add them" or "No books in this folder"
+            local title=s.tab=="catalog" and "No books found" or s.tab=="history" and "No recently opened books" or s.tab=="collection" and "Select books in Library to add them" or "No books in this folder"
             empty(s,p,y,title,s.tab=="collection" and "Open Library" or "Browse storage",function() s:go(s.tab=="collection" and "library" or "places") end)
         end
         return
@@ -523,7 +628,11 @@ local function library(s,p,y)
         -- Title and author can trigger a sidecar read. Resolve only the
         -- visible page when browsing a large folder in recent order.
         rows(s,p,y,items,p.phone and 75 or 94,function(b)
-            return {title=b.title,sub=b.is_dir and "Folder" or b.author,icon="appbar.filebrowser",book=b,
+            local sub=b.is_dir and "Folder" or copyLabel(s,b,p.phone) or b.author
+            if s.group and s.group.kind=="series" and b.series_index<math.huge then
+                sub="Vol. "..b.series_index..(sub~="" and "  ·  "..sub or "")
+            end
+            return {title=b.title,sub=sub,icon="appbar.filebrowser",book=b,
                 info=not s.selecting and not b.is_dir,
                 selected=s.selected[b.path],key=b.path,action=function() s:bookAction(b) end,
                 hold=not b.is_dir and function() s:bookAction(b,true) end or nil}
@@ -580,7 +689,9 @@ places=function(s,p,y)
             extra=(removable or v.pinned or title~=v.original) and {"Edit",edit} or nil,hold=edit}
     end
     if s.tab=="places" then
-        items[#items+1]={title="Find a book",sub="Search file names across storage",icon="appbar.search",
+        table.insert(items,1,{title="All books",sub="Browse by author, series or genre",icon="book.opened",
+            action=function() s:go("catalog",nil,false,true) end})
+        items[#items+1]={title="Find a book",sub="Search books and notes across storage",icon="appbar.search",
             section=true,action=function() s:findBook() end}
         items[#items+1]={title="Refresh storage",sub=s.err or "Check for a card or USB drive",icon="appbar.rotation",
             action=function() s:load() s:refresh(true) end}
@@ -625,9 +736,10 @@ local function menus(s,p,y)
         leave()
     elseif s.tab=="tools" then
         if s.ui.document then add("Reading tools","appbar.textsize","Page, text and writing",function() plugin:onFolioReadingTools() end) end
+        add("All books","book.opened","Authors, series and genres",link("catalog"))
         add("Browse storage","appbar.filebrowser","Internal, removable and pinned",link("places"))
         add("Reading history","book.opened","Recently opened books",link("history"))
-        add("Find a book","appbar.search","Search file names across storage",function() s:findBook() end)
+        add("Find a book","appbar.search","Search books and notes across storage",function() s:findBook() end)
         add("Folio settings","appbar.settings","Display, covers and gestures",link("settings"))
         items[#items].section=true
         add("Search KOReader menu","appbar.search","Find an action by name",native("MenuSearch"))
@@ -635,6 +747,7 @@ local function menus(s,p,y)
         leave()
         items[#items].section=true
     elseif s.tab=="notes" then
+        add("Search notes","appbar.search","Across all books",function() s:findBook("notes") end)
         if s.ui.document then
             add("In this book","bookmark","Notes, highlights and bookmarks",native("ShowBookmark"))
             add("Reading tools","edit","Writing and page controls",function() plugin:onFolioReadingTools() end)
@@ -682,7 +795,7 @@ function Views.paint(s,p)
     elseif s.tab=="details" then details(s,p,y)
     elseif s.tab=="places" then places(s,p,y)
     elseif s.tab=="results" then results(s,p,y)
-    elseif s.filtered then library(s,p,y)
+    elseif s.filtered or s.groups then library(s,p,y)
     elseif s.tab=="collections" or s.tab=="pick" then collections(s,p,y)
     else menus(s,p,y) end
 end
