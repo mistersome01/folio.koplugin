@@ -37,6 +37,7 @@ end
 
 local function navigation(s,p)
     local tab=s.tab
+    if tab=="results" and s.search and s.search.mode=="notes" then tab="notes" end
     if tab=="details" then tab=s.stack[#s.stack] and s.stack[#s.stack].tab or "library" end
     if tab=="history" or tab=="places" or tab=="storage" or tab=="results" or tab=="catalog" or tab=="shelf" then tab="library" end
     if tab=="collection" or tab=="pick" then tab="collections" end
@@ -117,7 +118,9 @@ local function header(s,p)
     end
     local title=heading[s.tab] or (s.group and s.group.title) or s.collectionTitle or "Folio"
     if s.tab=="results" and s.search and s.search.mode=="notes" then title="Notes" end
-    p:text(title,x+4,0,right-x-5,h,p.phone and 29 or min(50,h*.54),"serif")
+    local size=p.phone and 29 or min(50,h*.54)
+    if s.group then size=min(size,max(p.phone and 18 or 26,(right-x-5)/max(1,#title*.59))) end
+    p:text(title,x+4,0,right-x-5,h,size,"serif")
     return h+(p.h<380 and 0 or 3)
 end
 
@@ -460,7 +463,7 @@ local function results(s,p,y)
         if job.done then
             local message=job.skipped>0 or job.warning
             empty(s,p,y,message and "Some folders were unavailable" or "No matches",
-                  message and "Browse storage" or "Try another name",function()
+                  message and "Browse storage" or "Try another search",function()
                       if message then s:go("places",nil,false,true) else s:findBook() end
                   end)
         end
@@ -524,7 +527,11 @@ local function scanLine(s,p,y,job)
     elseif job.mode=="catalog" and #job.roots>1 then status=count.."  ·  "..#job.roots.." locations" end
     local bw=p.phone and 87 or 122
     local action=not job.done and "Stop" or job.reason=="complete" and "Refresh" or "Retry"
-    p:text(status,x+6,y,w-bw-12,48,p.phone and 14 or 19,"bold",p.dim)
+    local places=job.mode=="catalog" and job.done and w>=520 and bw or 0
+    p:text(status,x+6,y,w-bw-places-12,48,p.phone and 14 or 19,"bold",p.dim)
+    if places>0 then
+        button(s,x+w-bw-places,y,places,48,"Places",function() s:go("places",nil,false,true) end)
+    end
     button(s,x+w-bw,y,bw,48,action,function()
         if not job.done then s:stopSearch(true) s:refresh()
         elseif job.mode=="prepare" then s:filterItems() s:refresh()
@@ -600,7 +607,9 @@ local function library(s,p,y)
     if s.groups then
         if #s.groups==0 then
             local missing=s.path=="genres" and "No saved genres or keywords" or "No saved "..s.path
-            empty(s,p,y,s.query=="" and missing or "No matches")
+            if s.query=="" then
+                empty(s,p,y,missing,"How to add details",function() s:metadataHelp() end)
+            else empty(s,p,y,"No matches") end
         else
             rows(s,p,y,s.groups,p.phone and 76 or 98,function(group)
                 return {title=group.title,sub=bookCount(#group.books),book=group.books[1],key=group.key,
@@ -612,7 +621,7 @@ local function library(s,p,y)
         end
         return
     end
-    if s.bottom-y>=h+98 and not s.runningJob then y=toolbar(s,p,y) end
+    if s.bottom-y>=h+98 and not s.runningJob and (#s.items>0 or s.selecting) then y=toolbar(s,p,y) end
     local items=s.filtered
     if #items==0 then
         if s.runningJob then return end
@@ -639,7 +648,7 @@ local function library(s,p,y)
         end)
         return
     end
-    local cols=p.phone and max(2,floor(w/158)) or p.wide and max(4,floor(w/195)) or 3
+    local cols=p.phone and max(2,floor(w/158)) or p.wide and max(4,floor(w/180)) or 3
     local width=w/cols
     local anchor
     if s.focusKey then for i,b in ipairs(items) do if b.path==s.focusKey then anchor=i break end end end
@@ -740,6 +749,10 @@ local function menus(s,p,y)
         add("Browse storage","appbar.filebrowser","Internal, removable and pinned",link("places"))
         add("Reading history","book.opened","Recently opened books",link("history"))
         add("Find a book","appbar.search","Search books and notes across storage",function() s:findBook() end)
+        local folder=s:cacheFolder()
+        if folder then
+            add("Load book details","info",folder:match("([^/]+)$") or folder,function() s:loadBookDetails() end)
+        end
         add("Folio settings","appbar.settings","Display, covers and gestures",link("settings"))
         items[#items].section=true
         add("Search KOReader menu","appbar.search","Find an action by name",native("MenuSearch"))
@@ -768,7 +781,7 @@ local function menus(s,p,y)
         add("Home folder locked?","appbar.search","Search for the lock setting in KOReader.",native("MenuSearch"))
         add("Refresh storage","appbar.rotation","Check for connected drives",function() s:go("places") end)
     elseif s.tab=="about" then
-        add("Folio 0.3.0","book.opened","Independent plugin  ·  AGPL-3.0-only")
+        add("Folio 0.4.0","book.opened","Independent plugin  ·  AGPL-3.0-only")
         add("KOReader","appbar.tools","Reader, library, icons and fonts")
         add("Project: Title and SimpleUI","home","Covers, Home and navigation")
         add("Bookshelf and Bookends","column.three","Collections and reading progress")

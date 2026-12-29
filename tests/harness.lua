@@ -85,11 +85,18 @@ for _, name in ipairs(tabs) do
         if name=="details" then
             local b=shell.books:resume()
             shell:go(name,b and b.path or "/storage/removed-card/book.epub")
+        elseif name=="catalog" then
+            shell:go("places")
+            shell:go(name,nil,false,true)
         else shell:go(name) end
         if name=="catalog" then
             while shell.searchTick do shell.searchTick() end
         end
         paint(name)
+        if name=="catalog" and fixture=="empty" then
+            shell:catalogKind("authors")
+            paint("missing-authors")
+        end
     end
 end
 assert(matched, "Unknown view " .. tab)

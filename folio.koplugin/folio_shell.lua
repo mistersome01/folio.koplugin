@@ -303,9 +303,43 @@ end
 
 function Shell:refreshCatalog()
     self:stopSearch()
+    self.books:release()
     self.catalog,self.index,self.focusKey=nil,1,nil
     self:load()
     self:refresh()
+end
+
+function Shell:metadataHelp()
+    UIManager:show(require("ui/widget/textviewer"):new{
+        title="About book details",
+        text="Folio groups books using details saved by KOReader. Genres come from keywords. A book without details still appears under Books by its file name.\n\n"..
+            "Open a book in KOReader to save its details. For a whole folder, open it in Folio and choose Menu → Load book details. This option needs Cover Browser in the file browser and an unlocked home folder.\n\n"..
+            "Then choose All books → Refresh. Some books have no author, series or keywords.",
+    })
+end
+
+-- Offer the host's confirmed extraction only from a specific folder.
+-- Cover Browser's own recursive scan does not enforce a home-folder lock.
+function Shell:cacheFolder()
+    local previous=self.stack[#self.stack]
+    local browser=self.ui.coverbrowser
+    if previous and previous.tab=="library" and previous.path and not self.ui.document
+        and browser and type(browser.extractBooksInDirectory)=="function"
+        and not G_reader_settings:isTrue("lock_home_folder") then
+        return previous.path
+    end
+end
+
+function Shell:loadBookDetails()
+    local folder=self:cacheFolder()
+    if not folder or not self.books:canBrowse(folder) then
+        return self:notify("Folder unavailable. Check storage.")
+    end
+    self.catalog=nil
+    self.books:release()
+    local browser=self.ui.coverbrowser
+    local ok=pcall(browser.extractBooksInDirectory,browser,folder)
+    if not ok then self:notify("Couldn’t load book details.") end
 end
 
 function Shell:go(tab,path,initial,push)
@@ -611,7 +645,8 @@ function Shell:setQuery(text)
 end
 
 function Shell:onFolioSearch()
-    if self.tab=="home" or self.tab=="places" or self.tab=="results" then
+    if self.tab=="home" or self.tab=="places" or self.tab=="results"
+        or (self.tab=="catalog" and not self.path) then
         self:findBook()
     elseif self.tab=="notes" then
         self:findBook("notes")

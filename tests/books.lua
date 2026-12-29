@@ -316,6 +316,22 @@ do
     assert(#books:filter(flat,"","title","unread")==320)
     assert(metadata_reads==startMeta+320 and progress_reads==startProgress+320)
     assert(#scan("","catalog",{path=usb}).matches==320)
+    -- A very large collection should stop at its explicit cap, close the
+    -- iterator even before EOF, and leave the partial results usable.
+    for i=321,20001 do
+        many[i] = tostring(i)..".pdf"
+        files[usb.."/"..many[i]] = i
+    end
+    local capped=assert(books:scan("",{path=usb},"catalog"))
+    local batches=0
+    repeat
+        batches=batches+1
+        assert(batches<250)
+    until capped:step(96)
+    assert(capped.reason=="limit" and #capped.matches==20000 and handles==0)
+    assert(#books:filter(capped.matches,"19999.pdf","title","all")==1)
+    assert(#capped:groupsFor("authors")==0)
+    for i=321,20001 do files[usb.."/"..many[i]]=nil end
     dirs[usb]={}
 end
 assert(books:record(other).status == "onhold" and books:record(other).progress == 0)

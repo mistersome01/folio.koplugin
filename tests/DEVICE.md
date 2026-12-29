@@ -14,6 +14,14 @@ These are manual checks for a device test build. The headless tests use simulate
 - [ ] Open Book details from Home, a list and a grid. Tap the star and check Favorites in KOReader. Undo a second change. Use Book information to edit a test title, then check that details refresh. Open the folder, rotate both ways and go back to the same book.
 - [ ] In the file browser, open details for a test book on a removable drive, switch to Android to safely unmount it and return. Check the unavailable message and Find a book.
 
+## All books and search
+
+- [ ] Open Menu → All books with an EPUB on internal storage and a PDF with the same title on a card. Compare location labels, open each copy, then check Open folder and Back. Disconnect the drive safely and refresh.
+- [ ] Try a folder with unvisited titles. Confirm the file name fallback, then use Menu → Load book details with Cover Browser enabled. Check KOReader asks before processing. Cancel once, then try a small folder. Refresh All books and verify authors, series volume order and keywords. Check that extraction is unavailable under a home folder lock.
+- [ ] Try a large folder. Stop and retry loading, sorting and filtering. Verify taps remain usable and check for flashes. Rotate both ways while scanning. Leave a scan, suspend and resume. Confirm stale results never replace the active screen.
+- [ ] From Home, look up an author, a collection name and a file name. Check the drive selector and File names only. Under Notes, search for a phrase in a saved highlight and in an open book’s note. Confirm Notes opens the right book with the same search in the native browser.
+- [ ] Repeat with empty metadata, two authors on one title, non-Latin text and a folder without read access. Confirm a locked home folder excludes outside files from All books and search.
+
 ## Reading and rotation
 
 - [ ] Open an EPUB and a PDF. Use the reading tools for font and spacing changes or page fit. Check contents, search, bookmarks, highlights and navigation back to the book.

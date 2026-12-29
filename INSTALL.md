@@ -1,8 +1,10 @@
-# Folio 0.3.0 for KOReader
+# Folio 0.4.0 for KOReader
 
 Folio adds Home, a book browser and quick reading controls to KOReader. This is an early build for device testing. Keep a current backup of your KOReader settings and book sidecars before trying a new plugin.
 
-## Install on Android or BOOX
+## Install or update on Android or BOOX
+
+Updating from 0.3.0? Exit KOReader and replace just the existing **folio.koplugin** folder with the extracted one. Keep your other plugins, settings and books. If you keep a backup of the older version, store it outside the plugins folder.
 
 1. Exit KOReader completely. Extract `folio.koplugin.zip`.
 2. Copy the single **folio.koplugin** folder to **Internal storage → koreader → plugins**. Create the plugins folder if needed. Check that the file is at `koreader/plugins/folio.koplugin/main.lua`. Avoid an extra enclosing folder.
@@ -10,13 +12,24 @@ Folio adds Home, a book browser and quick reading controls to KOReader. This is 
 4. On the BOOX Note Air6 C, try **Settings → Display → Color e-ink** first. KOReader must allow color rendering for covers and accents to appear in color. If refresh artifacts are distracting, try **Monochrome**, or turn off Home artwork and book covers.
 5. **Start in Folio** and **Center tap** are off initially. Turn them on separately in Folio Settings. Start in Folio opens with the file browser. The host's direct book launches and other active startup screens take priority.
 
-## Find a book
+## Browse all your books
 
-From Home, tap the magnifier and type part of the file name. You can also use **Menu → Find a book**.
+1. Open **Menu → All books** in Folio. You can also choose **All books** in Places. Folio gathers supported books from accessible storage, including attached drives. It leaves the files in their original folders.
+2. Choose **Books**, **Authors**, **Series** or **Genres**. Tap a group to see its books. Series use volume order when available. Switch to list view to see volume numbers. Multiple copies of a title show their formats and locations.
+3. Tap a cover to read or its caption for details. **Refresh** checks for changed files and connected drives. You can stop a long scan and choose **Retry** later.
 
-- **Search** checks file names across available drives. Tap **All storage** to choose one drive or tap the search words to edit them. For title and author metadata, use **Search recent titles and authors**.
-- Tap a result to read it. Tap **Folder** to open the containing folder with that book highlighted. Back returns to the results.
-- **Stop** keeps the matches found so far. **Retry** starts a fresh scan. If a drive is unavailable, reconnect it and try again. Refine the search if it reaches 300 books or 10,000 folders.
+### Missing authors or genres?
+
+Folio uses details KOReader already knows. A new book may appear by file name until you open it. Genres use saved genre labels or keywords, so some books have none.
+
+To fill in details for many books, browse to a specific folder from the file browser and choose **Menu → Load book details** in Folio. This option requires KOReader’s Cover Browser with folder extraction available, an unlocked home folder and no open document. KOReader asks before processing. Start with a small folder since extraction can use battery and space. Then open **All books → Refresh**.
+
+## Find a book or a note
+
+- Tap the magnifier on Home or in **All books → Books**. Search for part of a title, author, series, keyword, collection, file name, note or highlighted passage. A search shows each matching file once. **File names only** skips metadata and notes.
+- Tap **All storage** to choose a drive. Tap the search words to edit them. Tap a result to read it or **Folder** to see it in context. Back returns to the results.
+- Use **Notes → Search notes** to find annotations even when the same phrase also occurs in a title. Tap **Notes** beside a match to open KOReader's annotation browser with your search. Its other active filters still apply.
+- **Stop** keeps the matches found so far. **Retry** starts a fresh scan. Narrow the search if it reaches 300 matches or 10,000 folders. All books has its own limit of 20,000 files and 10,000 folders. If a drive is missing, reconnect it and refresh.
 
 ## Browse storage
 
