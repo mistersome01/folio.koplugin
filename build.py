@@ -19,7 +19,7 @@ def build():
         "INSTALL.md": ROOT / "INSTALL.md",
     })
     required = {"_meta.lua", "main.lua", "folio_books.lua", "folio_paint.lua",
-                "folio_reader.lua", "folio_shell.lua", "folio_views.lua"}
+                "folio_reader.lua", "folio_index.lua", "folio_shell.lua", "folio_views.lua"}
     if not required <= files.keys():
         raise RuntimeError(f"Missing plugin files: {required - files.keys()}")
     OUT.parent.mkdir(exist_ok=True)

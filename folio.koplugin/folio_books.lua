@@ -13,6 +13,7 @@ local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 local _ = require("gettext")
 
+local Index = require("folio_index")
 local Books = {}
 Books.__index = Books
 local function isFile(path)
@@ -27,7 +28,8 @@ end
 -- Home does not parse the sidecars of hundreds of earlier history entries.
 local Record = {}
 function Record:__index(key)
-    if key == "title" or key == "author" or key == "series" then
+    if key == "title" or key == "author" or key == "series" or key == "authors"
+            or key == "genres" or key == "series_index" then
         local props
         if self.ui.document and self.ui.document.file == self.path and self.ui.doc_props then
             props = self.ui.doc_props
@@ -39,8 +41,7 @@ function Record:__index(key)
         props = type(props) == "table" and props or {}
         self.title = clean(props.title)
         if self.title == "" then self.title = FM.splitFileNameType(self.path) end
-        self.author = clean(props.authors)
-        self.series = clean(props.series)
+        Index.describe(self, props)
     elseif (key == "status" or key == "progress") and not rawget(self, "status") then
         local ok, info = pcall(BookList.getBookInfo, self.path)
         info = ok and type(info) == "table" and info or {}
@@ -266,28 +267,6 @@ local function visible(name)
         and (FileChooser.show_hidden or name:sub(1, 1) ~= ".")
 end
 
-function Books:folder(path)
-    local dir, msg, root = checkDir(path)
-    if not dir then return nil, msg end
-    local iter, handle = readDir(dir)
-    if not iter then return nil, handle end
-    local out = {}
-    for name in iter, handle do
-        if visible(name) then
-            local file = ffiUtil.joinPath(dir, name)
-            -- Resolve links before listing their targets in a locked library.
-            local attr = (not root or inside(ffiUtil.realpath(file), root)) and lfs.attributes(file)
-            if attr and attr.mode == "directory" and FileChooser:show_dir(name) then
-                out[#out+1] = { path = file, title = name, is_dir = true, author = "", series = "" }
-            elseif attr and attr.mode == "file" and FileChooser:show_file(name)
-                    and Registry:hasProvider(file) then
-                out[#out+1] = self:record(file, attr.modification)
-            end
-        end
-    end
-    return out
-end
-
 -- A search owns at most one directory handle. Each step yields to KOReader
 -- after a small amount of work, even when one folder has thousands of files.
 local Search = {}
@@ -297,6 +276,7 @@ function Search:stop(reason)
     if self.done then return end
     if self.handle and self.handle.close then pcall(self.handle.close, self.handle) end
     self.handle, self.iterator, self.pending = nil, nil, nil
+    self.entries, self.annotated = nil, nil
     self.done, self.reason = true, reason
 end
 
@@ -317,30 +297,81 @@ function Search:nextFolder()
     self.skipped = self.skipped + 1
 end
 
+function Search:add(book, kind, hint)
+    book.match, book.hint = kind, hint
+    self.matches[#self.matches+1] = book
+    if self.limit and #self.matches >= self.limit then self:stop("limit") end
+end
+
+-- Only one book's annotation list is borrowed at a time. Walk long lists in
+-- the same bounded steps as directories. Retain no note text in results.
+function Search:nextAnnotation()
+    local kind, hint = Index.annotationMatch(self.entries[self.entry], self.needle)
+    self.entry = self.entry + 1
+    if kind then self:add(self.annotated, kind, hint) end
+    if kind or self.entry > #self.entries then
+        self.entries, self.annotated = nil, nil
+    end
+end
+
 function Search:inspect(name)
     if not visible(name) then return end
     local path = ffiUtil.joinPath(self.folder, name)
-    local mode = lfs.attributes(path, "mode")
-    if mode == "directory" and FileChooser:show_dir(name) then
+    local attr = lfs.attributes(path)
+    if not attr then return end
+    if self.mode == "folder" then
+        -- Resolve links before listing their targets in a locked library.
+        if self.lock and not inside(ffiUtil.realpath(path), self.lock) then return end
+        if attr.mode == "directory" and FileChooser:show_dir(name) then
+            self:add({ path=path, title=name, is_dir=true, author="", series="" })
+        elseif attr.mode == "file" and FileChooser:show_file(name) and Registry:hasProvider(path) then
+            self:add(self.books:record(path, attr.modification))
+        end
+        return
+    end
+    if attr.mode == "directory" and FileChooser:show_dir(name) then
         -- Don't follow directory symlinks out of scope or around a cycle.
         if ffiUtil.realpath(path) == path then
             if #self.pending >= 10000 then self:stop("limit") return end
             self.pending[#self.pending+1] = path
         end
-    elseif mode == "file" and util.stringLower(clean(name)):find(self.needle, 1, true)
-            and FileChooser:show_file(name) and ffiUtil.realpath(path) == path
-            and Registry:hasProvider(path) then
-        local book = self.books:record(path)
-        book.filename, book.folder = name, self.folder
-        self.matches[#self.matches+1] = book
-        if #self.matches >= 300 then self:stop("limit") end
+        return
     end
+    if attr.mode ~= "file" or not FileChooser:show_file(name) then return end
+    if self.mode == "files" and not util.stringLower(clean(name)):find(self.needle, 1, true) then return end
+    if self.mode ~= "files" and Registry.isImageFile and Registry:isImageFile(path) then return end
+    if ffiUtil.realpath(path) ~= path or not Registry:hasProvider(path) then return end
+    local book = self.books:record(path, attr.modification)
+    book.filename, book.folder = name, self.folder
+    if self.mode == "files" then return self:add(book, "file") end
+    if self.mode == "catalog" then
+        -- Resolve once, while the scheduler can yield. Sorting or switching
+        -- between groups will reuse these fields without a second scan.
+        local key = util.stringLower(book.title)
+        local prior = self.titles[key]
+        if prior then prior.duplicate, book.duplicate = true, true end
+        self.titles[key] = book
+        return self:add(book)
+    end
+    if self.mode ~= "notes" then
+        local kind, hint = Index.match(book, self)
+        if kind then return self:add(book, kind, hint) end
+    end
+    local entries, failed = Index.annotations(book)
+    if failed then self.skipped = self.skipped + 1 end
+    if entries then self.entries, self.annotated, self.entry = entries, book, 1 end
+end
+
+function Search:groupsFor(kind)
+    return Index.groups(self, kind)
 end
 
 function Search:step(budget, expired)
     for i=1,budget do
         if self.done or (i > 1 and expired and expired()) then break end
-        if not self.iterator then
+        if self.entries then
+            self:nextAnnotation()
+        elseif not self.iterator then
             self:nextFolder()
         else
             local ok, name = pcall(self.iterator, self.handle)
@@ -358,9 +389,32 @@ function Search:step(budget, expired)
     return self.done
 end
 
+function Books:beginFolder(path)
+    local dir, msg, root = checkDir(path)
+    if not dir then return nil, msg end
+    local iter, handle = readDir(dir)
+    if not iter then return nil, handle end
+    return setmetatable({
+        books=self, mode="folder", folder=dir, lock=root, iterator=iter, handle=handle,
+        matches={}, pending={}, skipped=0,
+    }, Search)
+end
+
+function Books:folder(path)
+    local job, msg = self:beginFolder(path)
+    if not job then return nil, msg end
+    while not job:step(96) do end
+    return job.matches
+end
+
 function Books:searchFiles(query, scope)
+    return self:scan(query, scope, "files")
+end
+
+function Books:scan(query, scope, mode)
+    mode = mode or "all"
     query = clean(query)
-    if query == "" then return nil, _("Enter part of a file name.") end
+    if mode ~= "catalog" and query == "" then return nil, _("Enter a search term.") end
     local places, warning = self:places()
     local roots = {}
     -- Keep nested shortcuts for browsing but search each physical tree once.
@@ -381,7 +435,9 @@ function Books:searchFiles(query, scope)
     end
     if #pending == 0 then return nil, warning or _("No storage is available.") end
     return setmetatable({
-        books=self, query=query, needle=util.stringLower(query), scope=scope,
+        books=self, mode=mode, query=query, needle=util.stringLower(query), scope=scope,
+        collections=mode=="all" and Index.collections(util.stringLower(query)) or nil,
+        limit=mode=="catalog" and 20000 or 300, groups={}, byId={}, titles={},
         roots=roots, pending=pending, matches={}, folders=0, skipped=0,
         warning=not scope and warning or nil,
     }, Search)
@@ -416,7 +472,7 @@ function Books:filter(books, query, sort, filter)
         end
         if keep then
             out[#out+1] = b
-            if b.is_dir or sort == "title" or sort == "author" then
+            if b.is_dir or sort == "title" or sort == "author" or sort == "series" then
                 titles[b] = util.stringLower(b.title)
                 if sort == "author" and not b.is_dir then
                     authors[b] = util.stringLower(b.author or "")
@@ -427,6 +483,9 @@ function Books:filter(books, query, sort, filter)
     table.sort(out, function(a, b)
         if a.is_dir and not b.is_dir then return true end
         if b.is_dir and not a.is_dir then return false end
+        if sort == "series" and not a.is_dir and a.series_index ~= b.series_index then
+            return a.series_index < b.series_index
+        end
         if authors[a] ~= authors[b] then
             if authors[a] == "" then return false end
             if authors[b] == "" then return true end

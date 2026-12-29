@@ -5,6 +5,7 @@
 -- runtime. Both modes keep book data and collection writes in memory.
 local root = arg[0]:match("^(.*[/])tests/books%.lua$") or "./"
 local plugin = os.getenv("FOLIO_PLUGIN_DIR") or root.."folio.koplugin"
+package.path = plugin.."/?.lua;"..package.path
 local native = os.getenv("FOLIO_NATIVE") == "1"
 local loaded = package.loaded
 local primary, sd, usb = "/storage/emulated/0", "/storage/12AB-34CD", "/storage/usb1"
@@ -232,6 +233,77 @@ dirs[usb] = many
 local limited = search(".pdf", {path=usb})
 assert(limited.reason == "limit" and #limited.matches == 300 and handles == 0)
 dirs[usb] = {}
+-- All books spans the same accessible, non-overlapping storage roots as
+-- search. Duplicate titles remain distinct, and grouped browsing reuses
+-- each cached record rather than opening the entire library again.
+local function scan(query, mode, scope)
+    local job = assert(books:scan(query, scope, mode))
+    local steps = 0
+    while not job:step(3) do
+        steps = steps + 1
+        assert(steps < 1000 and handles <= 1)
+    end
+    assert(handles == 0)
+    return job
+end
+do
+    local savedA, savedOther = props[a], props[other]
+    props[a] = {title="River Walk",authors="Ada\nA. Walker\nADA",series="Hiking",series_index="10",
+                keywords="Outdoor; Nature, Nature\nAdventure"}
+    props[other] = {title="river walk",authors="Ada",series="hiking",series_index=2,genre="Nature"}
+    local catalog = scan("", "catalog")
+    assert(catalog.reason=="complete" and #catalog.matches==5 and #catalog.roots==3)
+    local before = metadata_reads
+    local writers = catalog:groupsFor("authors")
+    assert(#writers == 3 and writers[1].title=="A. Walker")
+    assert(#writers[2].books==2 and writers[2].books[1].duplicate and writers[2].books[2].duplicate)
+    local hiking = catalog:groupsFor("series")[1]
+    assert(catalog.byId[hiking.key]==hiking and #hiking.books==2)
+    assert(books:filter(hiking.books,"","series")[1].path==other)
+    assert(#catalog:groupsFor("genres")==3 and #catalog.byId["genres\nnature"].books==2)
+    assert(catalog:groupsFor("authors")==writers and metadata_reads==before)
+    assert(#scan("a. walker").matches==1 and #scan("hiking").matches==2)
+    assert(#scan("Nature").matches==2 and #scan("HIKING","all",{path=sd}).matches==1)
+    assert(#scan("River Walk").matches==2 and #scan("River Walk","files").matches==0)
+    assert(#scan("Two.PDF").matches==1 and not books:scan("   "))
+    coll.coll.favorites[a]={}
+    local favorite=scan("FAVORITES").matches
+    assert(#favorite==1 and favorite[1].match=="collection" and favorite[1].path==a)
+    coll.coll.favorites[a]=nil
+    local api = loaded["ui/widget/booklist"]
+    local entries = {{note="One hidden PLACE"},{text="a highlighted line",drawer="lighten"}}
+    function api.hasBookBeenOpened(path) return path==other end
+    function api.getDocSettings(path)
+        assert(path==other)
+        return {readSetting=function(_,key) assert(key=="annotations") return entries end}
+    end
+    local note = scan("hidden place").matches[1]
+    assert(note.path==other and note.match=="note" and note.hint=="Note" and not note.entries)
+    assert(scan("highlighted","notes").matches[1].hint=="Highlight")
+    assert(#scan("River Walk","notes").matches==0)
+    ui.document,ui.annotation={file=b},{annotations={{note="LIVE diary"}}}
+    assert(scan("diary","notes").matches[1].path==b)
+    ui.document,ui.annotation=nil,nil
+    settings.lock_home_folder=true
+    assert(#scan("hidden place").matches==0 and #scan("", "catalog").matches==4)
+    settings.lock_home_folder=false
+    for i=3,400 do entries[i]={note="Testing"} end
+    local interrupted=assert(books:scan("never",{path=sd},"notes"))
+    assert(not interrupted:step(20) and interrupted.entries and handles==1)
+    interrupted:stop("stopped")
+    assert(handles==0 and not interrupted.entries and not interrupted.annotated)
+    function api.getDocSettings() error("bad metadata") end
+    assert(scan("never","notes").skipped==1)
+    api.getDocSettings,api.hasBookBeenOpened=nil,nil
+    props[a],props[other]=savedA,savedOther
+    dirs[usb]=many
+    local large=assert(books:beginFolder(usb))
+    assert(not large:step(32) and #large.matches==32 and handles==1)
+    large:stop("stopped")
+    assert(handles==0 and large:step(500) and #large.matches==32)
+    assert(#scan("","catalog",{path=usb}).matches==320)
+    dirs[usb]={}
+end
 assert(books:record(other).status == "onhold" and books:record(other).progress == 0)
 assert(not books:open(folder) and not books:open({path=missing}))
 assert(books:open(one) and opened[1] == ui and opened[2] == a)
